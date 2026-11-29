@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
+const [host, guest, outsider] = users;
+
+test('PostgreSQL migrations enforce membership, card privacy and authoritative rounds', async t => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create table auth.users(id uuid primary key);
+      create function auth.uid() returns uuid language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated;
+      create schema realtime;
+      create table realtime.messages(extension text);
+      alter table realtime.messages enable row level security;
+      grant usage on schema realtime to authenticated;
+      grant select, insert on realtime.messages to authenticated;
+      create function realtime.topic() returns text language sql stable
+      as $$ select current_setting('realtime.topic', true) $$;
+      create publication supabase_realtime;
+    `);
+    const migrations = new URL('../supabase/migrations/', import.meta.url);
+    for (const file of (await readdir(migrations)).sort()) {
+      await db.exec(await readFile(new URL(file, migrations), 'utf8'));
+    }
+    for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
+
+    const login = async id => {
+      await db.exec(id ? 'set role authenticated' : 'set role anon');
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id ?? '']);
+    };
+    const json = async (sql, args) => (await db.query(sql, args)).rows[0].result;
+    await login(null);
+    await assert.rejects(json('select public.arcade_profile(null) as result', []), /permission denied/);
+    for (const [index, id] of users.entries()) {
+      await login(id);
+      const profile = await json('select public.arcade_profile($1) as result', [`플레이어 ${index + 1}`]);
+      assert.equal(profile.id, id);
+    }
+    await login(host);
+    const command = (action, code, payload = {}) => json(
+      'select public.arcade_command($1,$2,$3) as result', [action, code, JSON.stringify(payload)],
+    );
+    const snapshot = code => json('select public.arcade_snapshot($1,true) as result', [code]);
+    const { id: roomId, code } = await command('create', null, { game: '6nimmt' });
+    assert.match(code, /^[A-Z0-9]{6}$/);
+
+    await login(guest);
+    await assert.rejects(snapshot(code), /방을 찾을 수 없거나 참가하지 않았습니다/);
+    await command('join', code);
+    await assert.rejects(command('settings', code, { humans: 2, npcs: [] }), /방장만/);
+    await assert.rejects(command('start', code), /방장만/);
+    await login(host);
+    await assert.rejects(command('start', code), /좌석이 모두 채워지고 준비/);
+    await assert.rejects(command('settings', code, { humans: 6, npcs: [{ name: 'NPC', level: 'hard' }] }));
+    await command('settings', code, { humans: 2, npcs: [
+      { name: '쉬운 NPC', level: 'easy' }, { name: '보통 NPC', level: 'normal' },
+      { name: '어려운 NPC', level: 'hard' }, { name: '네 번째 NPC', level: 'normal' },
+    ] });
+
+    await login(outsider);
+    assert.equal((await db.query('select code from public.arcade_rooms')).rows.length, 0);
+    await assert.rejects(command('join', code), /빈 좌석/);
+    await db.query("select set_config('realtime.topic',$1,false)", [`arcade:${roomId}`]);
+    await assert.rejects(db.exec("insert into realtime.messages values ('presence')"), /row-level security/);
+
+    await login(guest);
+    await db.query("select set_config('realtime.topic',$1,false)", [`arcade:${roomId}`]);
+    await db.exec("insert into realtime.messages values ('presence')");
+    await command('ready', code, { ready: true });
+    await login(host);
+    await command('ready', code, { ready: true });
+    await command('start', code);
+    await assert.rejects(db.exec('update public.arcade_rooms set revision = 100'), /permission denied/);
+    await assert.rejects(db.exec('select state from public.arcade_matches'), /permission denied/);
+    await assert.rejects(db.exec('select payload from public.arcade_turn_actions'), /permission denied/);
+
+    let state = (await snapshot(code)).match;
+    const matchId = state.id;
+    assert.equal(state.players.length, 6);
+    const hand = state.own.hand;
+    await login(guest);
+    const initial = (await snapshot(code)).match;
+    assert.equal((await db.query('select state from public.arcade_player_states')).rows.length, 1);
+    assert.equal(initial.own.hand.length, 10);
+    assert.ok(initial.own.hand.every(card => !hand.includes(card)));
+    await assert.rejects(command('pick', code, { matchId, round: 1, card: hand[0] }), /선택할 수 없는 카드/);
+    await command('pick', code, { matchId, round: 1, card: initial.own.hand[0] });
+    await assert.rejects(command('pick', code, { matchId, round: 1, card: initial.own.hand[1] }), /이미 확정/);
+
+    await login(host);
+    state = (await snapshot(code)).match;
+    assert.deepEqual(state.reveal, []);
+    assert.deepEqual(state.picked.slice(0, 2), [false, true]);
+    assert.ok(!('hands' in state || 'picks' in state));
+    await assert.rejects(command('pick', code, { matchId, round: 2, card: hand[0] }), /현재 라운드/);
+
+    for (let step = 0; step < 70 && state.phase !== 'end'; step++) {
+      if (state.phase === 'take') {
+        const actor = state.players[state.pending.seat].id;
+        const seq = state.events.length;
+        const take = { matchId, round: state.round, seq, row: 0 };
+        await login(actor === host ? guest : host);
+        await assert.rejects(command('take', code, take), /가져갈 수 없는 줄/);
+        await login(actor);
+        await assert.rejects(command('take', code, { ...take, seq: seq + 1 }), /가져갈 수 없는 줄/);
+        await command('take', code, take);
+      } else {
+        const round = state.round;
+        for (const player of [host, guest]) {
+          await login(player);
+          const view = (await snapshot(code)).match;
+          if (view.round === round && view.phase === 'pick' && view.own.pick === null) {
+            await command('pick', code, { matchId, round, card: view.own.hand[0] });
+          }
+        }
+      }
+      state = (await snapshot(code)).match;
+    }
+    assert.equal(state.phase, 'end');
+    assert.equal(state.events.length, 60);
+    for (const [index, placement] of state.events.entries()) {
+      assert.equal(placement.seq, index + 1);
+      if (index % 6) assert.ok(state.events[index - 1].card < placement.card);
+    }
+    assert.deepEqual(state.scores, state.players.map((_, seat) =>
+      state.events.filter(event => event.seat === seat).reduce((total, event) => total + event.penalty, 0)));
+    await login(guest);
+    await assert.rejects(command('rematch', code), /방장만/);
+    await login(host);
+    await command('rematch', code);
+    assert.equal((await snapshot(code)).match, null);
+    await command('leave', code);
+    await login(guest);
+    const lobby = await snapshot(code);
+    assert.equal(lobby.host, guest);
+    await command('settings', code, { humans: 6, npcs: [] });
+    for (const id of users.filter(id => id !== guest).slice(0, 5)) {
+      await login(id);
+      await command('join', code);
+      await command('ready', code, { ready: true });
+    }
+    await login(guest);
+    await command('ready', code, { ready: true });
+    await command('start', code);
+    assert.equal((await snapshot(code)).match.players.length, 6);
+
+    await db.exec('reset role');
+    assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 1);
+    await db.exec("update public.arcade_rooms set updated_at = now() - interval '25 hours'");
+    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 1);
+    assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
+    t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
+  } finally {
+    await db.close();
+  }
+});

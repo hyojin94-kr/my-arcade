@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+supabase/.temp/
+supabase/.branches/
+.DS_Store

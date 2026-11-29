@@ -1,0 +1,252 @@
+import { lobbyBackend, readMode, roomLink } from './lobby.js';
+import { cleanNickname } from './auth.js';
+import { onlineConfigured } from './config.js';
+import { games, getGame } from './catalog.js';
+import { reconcile } from './realtime.js';
+import { ROOM_CODE } from './lobby-rules.js';
+import { LEVELS } from '../games/6nimmt/rules.js';
+import { escapeHtml, copyText } from './dom.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const mode = readMode(params);
+const codeFromUrl = params.get('code')?.toUpperCase() ?? '';
+const gameFromUrl = getGame(params.get('game')) ?? games[0];
+
+let backend;
+let room;
+let stop;
+let busy = false;
+let connected = false;
+let present = null;
+let draft = null;
+
+const fail = message => {
+  $('error').textContent = message;
+  $('error').hidden = !message;
+};
+const options = (items, selected) => items.map(([value, label]) =>
+  `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
+const numerals = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => [first + i, `${first + i}명`]);
+const controls = () => document.querySelectorAll('button, #entry input, #entry select');
+
+async function run(task) {
+  if (busy) return;
+  busy = true;
+  fail('');
+  const disabled = [...controls()].filter(control => !control.disabled);
+  disabled.forEach(control => { control.disabled = true; });
+  try {
+    await task();
+  } catch (error) {
+    fail(error.message);
+  } finally {
+    busy = false;
+    disabled.forEach(control => { control.disabled = false; });
+    for (const button of document.querySelectorAll('[data-temporary]')) {
+      button.disabled = false;
+      delete button.dataset.temporary;
+    }
+  }
+}
+
+function renderConnection() {
+  const state = $('room-state');
+  if (!state) return;
+  state.textContent = mode === 'mock' ? 'Mock · 이 브라우저의 다른 새 탭에서 참가하세요.' :
+    connected ? '실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.';
+  for (const badge of document.querySelectorAll('[data-presence]')) {
+    badge.textContent = mode === 'mock' || !connected || !present ? '' :
+      present.includes(badge.dataset.presence) ? ' · 접속 중' : ' · 미접속';
+  }
+}
+
+function renderNpcFields() {
+  const { npcs } = draft;
+  $('npc-settings').innerHTML = npcs.map((npc, i) => `
+    <div class="npc-fields">
+      <label class="field">NPC ${i + 1} 이름<input data-name="${i}" maxlength="16" required value="${escapeHtml(npc.name)}"></label>
+      <label class="field">난이도<select data-level="${i}">${options(Object.entries(LEVELS), npc.level)}</select></label>
+    </div>`).join('');
+}
+
+function render() {
+  const root = $('room');
+  root.hidden = !room;
+  $('entry').hidden = Boolean(room);
+  if (!room) return;
+  const { code, host, viewer, members, settings, status } = room;
+  const game = getGame(room.game);
+  const isHost = host === viewer;
+  const waiting = status === 'waiting';
+  const self = members.find(member => member.id === viewer);
+  const playable = members.length === settings.humans && members.every(member => member.ready);
+  const invite = roomLink('./lobby.html', room, mode);
+  const gameUrl = roomLink(game.path, room, mode);
+  root.innerHTML = `
+    <div class="room-heading"><div><h2>${game.name}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
+    <div class="actions"><button id="invite" class="button secondary" type="button">초대 링크 복사</button></div>
+    <input id="invite-fallback" aria-label="초대 링크" readonly value="${escapeHtml(invite.href)}" hidden>
+    <h3>참가자 ${members.length} / ${settings.humans}</h3>
+    <ul class="members">
+      ${members.map(member => `<li><strong>${escapeHtml(member.name)}${member.id === viewer ? ' (나)' : ''}</strong><span class="${member.ready ? 'ready' : ''}">${member.id === host ? '방장 · ' : ''}${waiting ? member.ready ? '준비 완료' : '준비 전' : '참가'}<span data-presence="${escapeHtml(member.id)}"></span></span></li>`).join('')}
+      ${settings.npcs.map(npc => `<li><strong>${escapeHtml(npc.name)}</strong><span>NPC · ${LEVELS[npc.level]}</span></li>`).join('')}
+    </ul>
+    ${waiting && isHost ? `
+      <form id="room-settings" class="settings stack">
+        <h3>좌석 설정</h3>
+        <div class="settings-grid">
+          <label class="field">실제 플레이어<select id="humans">${options(numerals(Math.max(members.length, 2), 6), (draft ?? settings).humans)}</select></label>
+          <label class="field">NPC<select id="npc-count"></select></label>
+        </div>
+        <div id="npc-settings"></div>
+        <div class="actions"><button class="button secondary" type="submit">설정 저장</button></div>
+      </form>` : ''}
+    <div class="actions">
+      ${waiting ? `
+      <button class="button primary" id="ready" type="button">${self.ready ? '준비 취소' : '준비 완료'}</button>
+      ${isHost ? `<button class="button secondary" id="start" type="button" ${playable && !draft ? '' : 'disabled'}>게임 시작</button>` : ''}
+      <button class="button secondary" id="leave" type="button">방 나가기</button>` :
+      `<a class="button primary" href="${escapeHtml(gameUrl.href)}">${status === 'playing' ? '게임 입장' : '결과 보기'}</a>
+      ${status === 'finished' && isHost ? '<button class="button secondary" id="rematch" type="button">재대결 대기실 열기</button>' : ''}`}
+    </div>`;
+  renderConnection();
+  if (busy) root.querySelectorAll('button').forEach(button => { if (!button.disabled) { button.disabled = true; button.dataset.temporary = 'true'; } });
+  $('invite').onclick = async () => {
+    const copied = await copyText(invite.href);
+    $('invite').textContent = copied ? '링크 복사됨' : '아래 링크를 복사하세요';
+    if (!copied) {
+      $('invite-fallback').hidden = false;
+      $('invite-fallback').select();
+    }
+  };
+  if (waiting) {
+    $('ready').onclick = () => command('ready', { ready: !self.ready });
+    $('leave').onclick = () => command('leave');
+  }
+  if ($('start')) $('start').onclick = () => command('start');
+  if ($('rematch')) $('rematch').onclick = () => command('rematch');
+  if ($('room-settings')) bindSettings(settings, members.length);
+}
+
+function bindSettings(settings, members) {
+  const savedDraft = draft;
+  draft ??= structuredClone(settings);
+  const changed = () => { if ($('start')) $('start').disabled = true; };
+  const updateCounts = count => {
+    draft.npcs = Array.from({ length: Math.min(count, 6 - draft.humans) }, (_, i) =>
+      draft.npcs[i] ?? { name: `NPC ${i + 1}`, level: 'normal' });
+    $('npc-count').innerHTML = options(numerals(0, 6 - draft.humans), draft.npcs.length);
+    renderNpcFields();
+  };
+  updateCounts(draft.npcs.length);
+  draft = savedDraft;
+  $('humans').onchange = event => {
+    draft ??= structuredClone(settings);
+    draft.humans = Math.max(members, Number(event.target.value));
+    updateCounts(draft.npcs.length);
+    changed();
+  };
+  $('npc-count').onchange = event => {
+    draft ??= structuredClone(settings);
+    updateCounts(Number(event.target.value));
+    changed();
+  };
+  $('npc-settings').oninput = event => {
+    const { name, level } = event.target.dataset;
+    draft ??= structuredClone(settings);
+    if (name !== undefined) draft.npcs[Number(name)].name = event.target.value;
+    if (level !== undefined) draft.npcs[Number(level)].level = event.target.value;
+    changed();
+  };
+  $('room-settings').onsubmit = event => {
+    event.preventDefault();
+    command('settings', draft ?? settings);
+  };
+}
+
+function apply(next) {
+  if (room && next.revision < room.revision) return;
+  if (!room || next.revision !== room.revision) {
+    const enteringGame = room?.status === 'waiting' && next.status === 'playing';
+    room = next;
+    if (draft && (next.host !== next.viewer || draft.humans < next.members.length || next.status !== 'waiting')) draft = null;
+    if (enteringGame) {
+      location.assign(roomLink(getGame(next.game).path, next, mode));
+      return;
+    }
+    render();
+  }
+}
+
+function attach(next) {
+  stop?.();
+  room = null;
+  draft = null;
+  connected = false;
+  present = null;
+  apply(next);
+  const refresh = reconcile(() => backend.snapshot(next.code), apply, error => fail(error.message), () => room?.id === next.id);
+  stop = backend.watch(next, refresh, (connection, members) => {
+    connected = connection;
+    present = members;
+    renderConnection();
+  });
+}
+
+function command(action, payload = {}) {
+  run(async () => {
+    const next = await backend.command(action, room.code, payload);
+    if (action === 'leave') {
+      stop?.();
+      room = null;
+      draft = null;
+      history.replaceState(null, '', `?game=${next.game}&mode=${mode}`);
+      render();
+    } else {
+      if (action === 'settings') draft = null;
+      apply(next);
+    }
+  });
+}
+
+async function enter(action, invitedCode = null) {
+  const code = invitedCode?.trim().toUpperCase();
+  if (action === 'join' && !ROOM_CODE.test(code ?? '')) throw new Error('초대 코드는 영문과 숫자 6자리입니다.');
+  await backend.nickname(cleanNickname($('nickname').value));
+  const next = await backend.command(action, code ?? null, { game: $('game-select').value });
+  history.replaceState(null, '', roomLink('./lobby.html', next, mode));
+  attach(next);
+}
+
+$('online-link').href = `?game=${gameFromUrl.id}&mode=online`;
+$('mock-link').href = `?game=${gameFromUrl.id}&mode=mock`;
+$(`${mode}-link`).setAttribute('aria-current', 'page');
+$('environment').textContent = mode === 'mock'
+  ? (onlineConfigured ? 'Mock 체험 · 같은 브라우저의 새 탭에서만 동기화됩니다.'
+    : 'Supabase 미연결 · 같은 브라우저의 새 탭에서 Mock 멀티플레이를 체험할 수 있습니다.')
+  : onlineConfigured ? '초대 코드로 친구와 같은 방에 참가하세요.'
+    : 'Supabase 미연결 · 온라인 게임방을 사용하려면 프로젝트 설정이 필요합니다.';
+$('game-select').innerHTML = options(games.map(game => [game.id, game.name]), gameFromUrl.id);
+$('code').value = codeFromUrl;
+$('create').onclick = () => run(() => enter('create'));
+$('join-form').onsubmit = event => {
+  event.preventDefault();
+  run(() => enter('join', $('code').value));
+};
+
+try {
+  backend = await lobbyBackend(mode);
+  const profile = await backend.profile();
+  $('nickname').value = profile.nickname;
+  $('entry').hidden = false;
+  if (ROOM_CODE.test(codeFromUrl)) {
+    try {
+      attach(await backend.snapshot(codeFromUrl));
+    } catch {
+      $('code').focus();
+    }
+  }
+} catch (error) {
+  fail(error.message);
+}

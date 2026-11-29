@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="브라우저로 바로 즐기는 개인 게임 아케이드.">
+  <meta name="theme-color" content="#0d111c">
+  <title>MY ARCADE</title>
+  <link rel="stylesheet" href="./shared/arcade.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="MY ARCADE 홈"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+      <nav aria-label="주 메뉴">
+        <a class="nav-current" href="./" aria-current="page">게임 목록</a>
+        <a href="./lobby.html">온라인 대기실</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell home">
+    <div class="home-intro">
+      <h1>게임 아케이드</h1>
+      <p>혼자서도, 친구와도. 브라우저에서 바로 플레이하세요.</p>
+    </div>
+    <section class="hero" id="featured" aria-label="추천 게임"></section>
+    <section class="library" aria-labelledby="library-heading">
+      <div class="section-heading"><h2 id="library-heading">게임 컬렉션</h2><span id="count"></span></div>
+      <div class="game-grid" id="games"></div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="shell"><span class="footer-brand">✦ MY ARCADE</span><span>브라우저 게임 컬렉션</span></div></footer>
+  <script type="module" src="./shared/portal.js"></script>
+</body>
+</html>

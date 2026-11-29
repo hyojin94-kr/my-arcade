@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d111c">
+  <title>온라인 대기실 · MY ARCADE</title>
+  <link rel="stylesheet" href="./shared/arcade.css">
+  <link rel="stylesheet" href="./shared/lobby.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+      <nav aria-label="주 메뉴"><a href="./">게임 목록</a><a class="nav-current" href="./lobby.html" aria-current="page">대기실</a></nav>
+    </div>
+  </header>
+  <main class="shell lobby-shell stack">
+    <div class="lobby-title">
+      <p class="eyebrow">함께 플레이</p>
+      <h1>온라인 대기실</h1>
+      <p class="muted" id="environment" role="status"></p>
+    </div>
+    <div class="actions" id="mode-links">
+      <a class="button secondary" id="online-link" href="?mode=online">온라인</a>
+      <a class="button secondary" id="mock-link" href="?mode=mock">Mock 체험</a>
+    </div>
+    <p class="error" id="error" role="alert" hidden></p>
+    <section class="panel stack" id="entry" aria-label="방 접속" hidden>
+      <label class="field" for="nickname">닉네임<input id="nickname" maxlength="16" autocomplete="off" placeholder="닉네임 입력"></label>
+      <label class="field" for="game-select">게임<select id="game-select"></select></label>
+      <div class="entry-actions">
+        <button class="button primary" id="create" type="button">방 만들기</button>
+        <form id="join-form">
+          <input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" aria-label="초대 코드" placeholder="초대 코드 6자리" required>
+          <button class="button secondary" type="submit">참가</button>
+        </form>
+      </div>
+    </section>
+    <section class="panel stack" id="room" aria-label="게임방" hidden></section>
+  </main>
+  <script type="module" src="./shared/lobby-ui.js"></script>
+</body>
+</html>

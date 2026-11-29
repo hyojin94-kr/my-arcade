@@ -1,0 +1,19 @@
+.lobby-shell { max-width: 720px; padding-block: 32px 50px; }
+.lobby-title h1 { font-size: clamp(2rem,7vw,3rem); letter-spacing: -.065em; line-height: 1.15; margin: .2rem 0 .6rem; }
+#environment { max-width: 52ch; }
+#mode-links [aria-current="page"] { border-color: var(--gold); color: var(--gold); }
+.entry-actions, #join-form { display: flex; gap: 8px; align-items: center; }
+#join-form { flex: 1; }
+#join-form .button { white-space: nowrap; }
+#code { text-transform: uppercase; }
+.room-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.room-code { align-self: start; border: 1px solid #69553a; border-radius: 7px; padding: .3rem .65rem; color: var(--gold); letter-spacing: .11em; white-space: nowrap; }
+.members { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.members li { padding: 8px 10px; background: var(--raised); border-radius: 7px; display: flex; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.members li span { color: var(--muted); font-size: .88rem; text-align: right; flex-shrink: 0; }
+.members li .ready { color: #a0e7cb; }
+.settings { border-top: 1px solid var(--line); padding-top: 12px; }
+.settings-grid, .npc-fields { display: grid; gap: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#npc-settings { display: grid; gap: 8px; }
+#room-state { min-height: 1.5em; }
+@media (max-width: 500px) { .entry-actions { align-items: stretch; flex-direction: column; } }

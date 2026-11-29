@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d111c">
+  <title>젝스님트 DELUXE · MY ARCADE</title>
+  <link rel="stylesheet" href="../../shared/arcade.css">
+  <link rel="stylesheet" href="./game.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+      <nav aria-label="주 메뉴"><a href="../../">게임 목록</a><a id="lobby-link" href="../../lobby.html?game=6nimmt">대기실</a></nav>
+    </div>
+  </header>
+  <main class="shell game-shell">
+    <div class="game-title">
+      <div><p class="eyebrow">전략 카드</p><h1>젝스님트 <strong>DELUXE</strong></h1></div>
+      <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
+    </div>
+    <p id="connection" class="muted" role="status" hidden></p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <section id="setup" class="panel stack">
+      <h2>플레이 설정</h2>
+      <form id="setup-form" class="stack">
+        <label class="field">플레이 방식
+          <select id="mode">
+            <option value="local">로컬 멀티플레이 · 2인 + NPC 4명</option>
+            <option value="single">싱글 플레이 · 1인 + NPC 5명</option>
+          </select>
+        </label>
+        <div id="seats" class="seat-grid"></div>
+        <button class="button primary" type="submit">게임 시작</button>
+      </form>
+      <a class="button secondary" href="../../lobby.html?game=6nimmt">온라인 대기실</a>
+    </section>
+    <section id="game" class="stack" aria-label="게임 테이블" hidden>
+      <div id="scores" class="scores"></div>
+      <div class="table-header">
+        <h2 id="round"></h2>
+        <label>배치 속도
+          <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
+        </label>
+      </div>
+      <div id="board" class="board"></div>
+      <p id="status" role="status" hidden></p>
+      <div id="reveal" class="reveal" hidden></div>
+      <div id="action" class="panel stack"></div>
+      <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
+      <button class="button secondary" id="reset" type="button">새 게임 설정</button>
+    </section>
+    <details class="panel rules">
+      <summary>게임 규칙</summary>
+      <p>각자 카드 10장을 받습니다. 매 라운드 한 장씩 비밀리에 고르고 동시에 공개한 뒤, 작은 카드부터 배치합니다. 카드보다 작은 줄 끝 숫자 중 가장 가까운 줄에 놓습니다. 여섯 번째 카드라면 그 줄의 다섯 장을 벌점으로 가져갑니다. 모든 줄 끝보다 작으면 원하는 줄 하나를 가져갑니다. 두 경우 모두 새 카드 한 장만 줄에 남습니다.</p>
+      <p>55는 7점, 나머지 11의 배수는 5점, 10의 배수는 3점, 5의 배수는 2점, 그 외 카드는 1점입니다. 10라운드 뒤 벌점이 가장 적은 사람이 승리합니다. 동점은 공동 순위입니다.</p>
+    </details>
+  </main>
+  <script type="module" src="./play.js"></script>
+</body>
+</html>
