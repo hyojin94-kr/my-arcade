@@ -62,7 +62,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       const shown = index === emptyRow ? [] : row;
       const controls = allowTake ? `<button class="button take" type="button" data-action="take" data-row="${index}"
         aria-label="${index + 1}줄 가져가기, ${rowScore(row)}점">${rowScore(row)}점</button>` : '';
-      return `<div class="row" data-row-index="${index}"><span class="row-label">${index + 1}줄</span>
+      return `<div class="row ${shown.length === 5 ? 'row-risk' : ''}" data-row-index="${index}"><span class="row-label">${index + 1}줄<small>${rowScore(shown)}점</small></span>
         ${Array.from({ length: 5 }, (_, slot) => {
           const card = shown[slot];
           if (card === undefined) return `<div class="empty" data-slot="${slot}" aria-hidden="true">·</div>`;
@@ -78,13 +78,19 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     if (masked) remaining.sort((a,b) => a.seat - b.seat);
     reveal.hidden = !remaining.length;
     reveal.innerHTML = remaining.map(({ card, seat }) => `
-      <div class="revealed" data-seat="${seat}" ${accent(seat)}>
-        <span>${escapeHtml(view.players[seat].name)}</span>
+      <div class="revealed" data-seat="${seat}" ${seat === viewer ? 'data-own="true"' : ''} ${accent(seat)}>
+        <span>${escapeHtml(view.players[seat].name)}${seat === viewer ? ' <small class="own-tag">내 카드</small>' : ''}</span>
+        ${masked ? '' : orderBadge(view,seat)}
         <div class="card-turn ${masked && seat !== viewer ? 'face-down' : ''}">
           <div class="card card-front" ${cardStyle(card,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card)}</div>
           ${masked && seat !== viewer ? '<div class="card card-back" aria-hidden="true"></div>' : ''}
         </div>
       </div>`).join('');
+  }
+
+  function orderBadge(view,seat) {
+    const order = view.reveal.findIndex(entry=>entry.seat===seat)+1;
+    return `<small class="turn-order" aria-label="${order}번째 배치">${order}</small>`;
   }
 
   async function disclose(view, count, signal) {
@@ -112,6 +118,9 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       return animate(node,[{transform:`translate(${origin.left-end.left}px,${origin.top-end.top}px)`},{transform:'none'}],
         {duration:duration(780),easing:'cubic-bezier(.16,.7,.29,1)'},signal);
     }));
+    if (!signal.aborted) {
+      for (const node of reveal.children) node.insertAdjacentHTML('afterbegin',orderBadge(view,Number(node.dataset.seat)));
+    }
   }
 
   function frame(source, target) {

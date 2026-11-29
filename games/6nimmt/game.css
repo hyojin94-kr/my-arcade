@@ -441,3 +441,19 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 [data-layout="landscape"] #action .button { min-height: 37px; padding: .28rem .4rem; }
 [data-layout="landscape"] #countdown { padding: .22rem .4rem; gap: 2px; font-size: .74rem; }
 [data-layout="landscape"] #countdown progress { height: .34rem; }
+
+.row-label small { display: block; font-size: .72em; color: var(--muted); }
+.row.row-risk { border-color: #874152; }
+.row.row-risk .row-label small { color: #ffc1aa; }
+.player-guide { display: flex; gap: .3rem .8rem; flex-wrap: wrap; padding: .42rem .66rem; border-inline-start: 2px solid var(--gold); background: var(--panel); color: var(--text); font-size: .82rem; }
+.player-guide strong { color: var(--gold); }
+.prediction-slot { outline: 1px dashed var(--gold); outline-offset: 1px; }
+.prediction-ghost { color: var(--gold); opacity: .7; font: bold 1rem/1 var(--serif); }
+.revealed { position: relative; }
+.revealed[data-own] { outline: 1px solid var(--gold); box-shadow: inset 0 -3px var(--accent); }
+.turn-order { position: absolute; z-index: 2; inset: 2px auto auto 3px; min-width: 1.1rem; text-align: center; border-radius: 50%; background: #0f1521; border: 1px solid #ac8953; color: var(--gold); font-size: .71rem; }
+.own-tag { display: block; font-size: .67rem; color: var(--gold); }
+[data-layout="landscape"] .player-guide { padding: .22rem .4rem; gap: .12rem .35rem; font-size: .71rem; }
+[data-layout="landscape"] .turn-order { font-size: .56rem; min-width: .83rem; }
+[data-layout="landscape"] .own-tag { font-size: .55rem; }
+[data-layout="landscape"] #game .row-label { font-size: .68rem; line-height: 1; }

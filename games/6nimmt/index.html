@@ -50,6 +50,7 @@
           <div id="reveal" class="reveal" hidden></div>
         </div>
         <div class="play-console">
+          <div id="player-guide" class="player-guide" aria-live="polite" hidden></div>
           <div id="countdown" class="countdown" hidden>
             <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
           </div>
@@ -75,6 +76,7 @@
         <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
       </label>
       <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
+      <label class="sound"><input id="predict" type="checkbox" checked> 배치 예상</label>
       <button class="button secondary" id="replay" type="button" disabled>마지막 턴 다시보기</button>
       <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
       <details id="penalty-panel" class="panel" hidden><summary>라운드별 벌점 기록</summary><ol id="penalty-log"></ol></details>

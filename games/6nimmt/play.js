@@ -1,3 +1,4 @@
+import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/preferences.js';
 import {
   LEVELS, ROUND_COUNT, bull, createMatch, submitCard, submitRow,
@@ -25,6 +26,7 @@ const tools = $('game-tools');
 $('open-tools').onclick = () => tools.showModal();
 bindPreference('speed','speed');
 bindPreference('sound','sound');
+bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); });
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
 const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
@@ -150,11 +152,38 @@ function updateStatus(view, event) {
   status.classList.toggle('penalty-text', Boolean(event?.penalty));
 }
 
+function drawGuide(view, count) {
+  const guide = $('player-guide');
+  const board = $('board');
+  board.querySelector('.prediction-slot')?.classList.remove('prediction-slot');
+  board.querySelector('.prediction-ghost')?.remove();
+  const advice = view && cardAdvice(view,count,selected);
+  guide.hidden = !advice || (advice.rank == null && !$('predict').checked);
+  if (guide.hidden) return;
+  const order = advice.rank == null ? '' : `<strong>내 카드 ${advice.card}번 · ${advice.total}장 중 ${advice.rank}번째</strong>`;
+  const rank = advice.remaining == null ? '' : `<span>배치까지 ${advice.remaining}장 남음</span>`;
+  let forecast = '';
+  if (advice.landed != null) {
+    forecast = `<span>내 카드가 ${advice.landed+1}번 줄에 놓였습니다.</span>`;
+  } else if ($('predict').checked) {
+    if (advice.waiting) forecast = '<span>선행 카드의 줄 선택 후 예상 위치 갱신</span>';
+    else if (advice.forced) forecast = '<span>현재 보드 기준 · 강제 줄 선택 예상</span>';
+    else {
+      forecast = `<span>현재 보드 기준 · ${advice.card}번 → ${advice.row+1}번 줄${advice.penalty ? ` · ${advice.penalty}점 위험` : ''}</span>`;
+      const slot = board.children[advice.row]?.querySelector(`[data-slot="${advice.slot}"]`);
+      slot?.classList.add('prediction-slot');
+      if (slot?.classList.contains('empty')) slot.innerHTML = `<small class="prediction-ghost" aria-hidden="true">${advice.card}</small>`;
+    }
+  }
+  guide.innerHTML = order + rank + forecast;
+}
+
 function paint(view) {
   $('round').textContent = `라운드 ${view.round} / ${ROUND_COUNT}`;
   presenter.draw({ ...view, present }, cursor, {
     allowTake: view.phase === 'take' && view.pending.seat === view.own?.seat && !view.substitutes?.[view.own.seat] && !running,
   });
+  drawGuide(view,cursor);
   updateStatus(view);
   const history = view.events.slice(0, cursor).filter(entry => entry.round === (view.events[cursor - 1]?.round ?? view.round));
   $('log-panel').hidden = !history.length;
@@ -325,16 +354,19 @@ async function accept(view) {
     paintActions(stage);
     presenter.draw(stage,cursor);
     if (round !== disclosedRound) {
+      drawGuide(null,cursor);
       disclosedRound = round;
       await presenter.disclose(stage,cursor,signal);
       if (signal.aborted) return;
     }
+    drawGuide(stage,cursor);
     if (!event) continue;
     updateStatus(stage,event);
     await presenter.place(stage,event,cursor,signal);
     if (signal.aborted) return;
     cursor++;
     displayed = { ...stage, rows:event.rows, scores:event.scores };
+    drawGuide(displayed,cursor);
   }
   rendering = undefined;
   const ended = displayed.phase !== 'end' && latest.phase === 'end';
@@ -424,6 +456,7 @@ async function perform(event) {
       card.classList.toggle('selected', active);
       card.setAttribute('aria-pressed', String(active));
     }
+    drawGuide(latest,cursor);
     paintClock();
     return;
   }
