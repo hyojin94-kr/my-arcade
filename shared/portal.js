@@ -16,6 +16,7 @@ document.querySelector('#featured').innerHTML = `
     <div class="hero-actions">
       <a class="button primary" href="${featured.path}"><span aria-hidden="true">▶</span> 게임 시작</a>
       <a class="button secondary" href="./lobby.html?game=${featured.id}">${onlineLabel}</a>
+      ${featured.tutorial ? `<a class="button secondary" href="${featured.tutorial}">튜토리얼</a>` : ''}
     </div>
   </div>`;
 
