@@ -313,9 +313,10 @@ $('reset').addEventListener('click', () => {
   }
 });
 
-if (local) setupFields();
-else {
-  $('setup').hidden = true;
+if (local) {
+  setupFields();
+  $('setup').hidden = false;
+} else {
   $('reset').hidden = true;
   const mode = readMode(params);
   const waitingRoom = roomLink('../../lobby.html', { code, game: '6nimmt' }, mode);
