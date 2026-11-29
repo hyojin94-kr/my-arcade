@@ -14,7 +14,7 @@ const audio = gameAudio(() => $('sound').checked);
 const params = new URLSearchParams(location.search);
 const code = params.get('code')?.toUpperCase();
 const local = !params.has('code');
-const colors = ['#78dcf7', '#ff9bcd', '#fed188', '#90e1ab', '#bcafff', '#ff977e'];
+const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 const accent = seat => seat === undefined ? '' : `style="--accent:${colors[seat]}"`;
 const cardBody = number => `<b>${number}</b><span>🐂 ${bull(number)}</span>`;
 const button = (label, action, extra = '') =>
@@ -124,7 +124,7 @@ function paint(view, event = null, landed = false) {
   $('board').innerHTML = rows.map((row, index) => `
     <div class="row ${event?.row === index ? event.penalty ? 'penalty' : 'target' : ''}">
       <span class="row-label">${index + 1}줄</span>
-      ${row.map(number => `<div class="card ${landed && event.card === number ? 'fresh' : ''}" ${accent(owners.get(number))}>${cardBody(number)}</div>`).join('')}
+      ${row.map(number => `<div class="card ${landed && event.card === number ? 'fresh' : ''}" data-penalty="${bull(number)}" ${accent(owners.get(number))}>${cardBody(number)}</div>`).join('')}
       ${'<div class="empty" aria-hidden="true">·</div>'.repeat(5 - row.length)}
       ${mayTake ? `<button class="button take" type="button" data-action="take" data-row="${index}" aria-label="${index + 1}줄 가져가기, ${rowScore(row)}점">${rowScore(row)}점</button>` : ''}
     </div>`).join('');
@@ -134,7 +134,7 @@ function paint(view, event = null, landed = false) {
   $('reveal').hidden = !reveal.length;
   $('reveal').innerHTML = reveal.map(({ card, seat }) => `
     <div class="revealed ${seat === event?.seat ? 'active' : ''} ${doneSeats.has(seat) ? 'done' : ''}" ${accent(seat)}>
-      <span>${escapeHtml(players[seat].name)}</span><div class="card">${cardBody(card)}</div>
+      <span>${escapeHtml(players[seat].name)}</span><div class="card" data-penalty="${bull(card)}">${cardBody(card)}</div>
     </div>`).join('');
 
   const status = $('status');
@@ -160,7 +160,7 @@ function paintActions(view) {
         content = `<h3 ${accent(own.seat)}>${ownName} 차례</h3><p>기기를 넘겨주세요. 상대방은 화면을 보지 마세요.</p>${button('내 카드 보기', 'hand')}`;
       } else if (own && own.pick === null) {
         content = `<h3>${ownName} · 카드 선택</h3><div class="hand" ${accent(own.seat)}>${own.hand.map(number =>
-          `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-action="select" data-card="${number}" aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${bull(number)}점">${cardBody(number)}</button>`).join('')}</div>
+          `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-action="select" data-card="${number}" data-penalty="${bull(number)}" aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${bull(number)}점">${cardBody(number)}</button>`).join('')}</div>
           ${button('선택 확정', 'pick', 'id="confirm-pick"' + (selected === null || running ? ' disabled' : ''))}`;
       } else {
         const waiting = players.filter((player, seat) => !picked[seat]).map(player => escapeHtml(player.name)).join(', ');
