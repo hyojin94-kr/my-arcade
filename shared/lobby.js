@@ -17,9 +17,10 @@ export async function lobbyBackend(mode) {
   };
 }
 
-export function readMode(params) {
-  return params.get('mode') === 'mock' || onlineConfigured === false && !params.has('code') && params.get('mode') !== 'online' ?
-    'mock' : 'online';
+export function readMode(params, configured = onlineConfigured) {
+  const requested = params.get('mode');
+  if (requested === 'mock' || requested === 'online') return requested;
+  return configured || params.has('code') ? 'online' : 'mock';
 }
 
 export function roomLink(base, { code, game }, mode) {

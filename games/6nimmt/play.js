@@ -323,7 +323,7 @@ else {
   try {
     if (!ROOM_CODE.test(code)) throw new Error('초대 코드가 올바르지 않습니다.');
     backend = await lobbyBackend(mode);
-    await backend.profile();
+    if (!await backend.profile()) throw new Error('대기실에서 먼저 방에 참가하세요.');
     const apply = room => {
       if (room.game !== '6nimmt') {
         errorText('이 방은 다른 게임에 속합니다.');

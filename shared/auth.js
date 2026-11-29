@@ -9,13 +9,20 @@ export function cleanNickname(value) {
 export async function anonymousProfile(client) {
   const current = await client.auth.getSession();
   if (current.error) throw current.error;
-  if (!current.data.session) {
-    const { error } = await client.auth.signInAnonymously();
-    if (error) throw error;
-  }
+  if (!current.data.session) return null;
   return rpc(client, 'arcade_profile', { p_nickname: null });
 }
 
-export function setNickname(client, nickname) {
-  return rpc(client, 'arcade_profile', { p_nickname: cleanNickname(nickname) });
+export async function setNickname(client, nickname) {
+  const name = cleanNickname(nickname);
+  const current = await client.auth.getSession();
+  if (current.error) throw current.error;
+  if (!current.data.session) {
+    const { error } = await client.auth.signInAnonymously();
+    if (error?.code === 'anonymous_provider_disabled') {
+      throw new Error('서버의 익명 로그인이 비활성화되어 있습니다. 싱글, 로컬 또는 Mock을 이용할 수 있습니다.');
+    }
+    if (error) throw error;
+  }
+  return rpc(client, 'arcade_profile', { p_nickname: name });
 }

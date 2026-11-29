@@ -9,11 +9,14 @@ function storage() {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
 }
 
-test('unconfigured routes distinguish mock and real links', () => {
-  assert.equal(readMode(new URLSearchParams()), 'mock');
-  assert.equal(readMode(new URLSearchParams('mode=online')), 'online');
-  assert.equal(readMode(new URLSearchParams('code=ABC123')), 'online');
-  assert.equal(readMode(new URLSearchParams('code=ABC123&mode=mock')), 'mock');
+test('configured and unconfigured routes distinguish mock and real links', () => {
+  assert.equal(readMode(new URLSearchParams(), true), 'online');
+  assert.equal(readMode(new URLSearchParams(), false), 'mock');
+  for (const configured of [true, false]) {
+    assert.equal(readMode(new URLSearchParams('mode=online'), configured), 'online');
+    assert.equal(readMode(new URLSearchParams('code=ABC123'), configured), 'online');
+    assert.equal(readMode(new URLSearchParams('code=ABC123&mode=mock'), configured), 'mock');
+  }
 });
 
 test('mock joins two tabs, gates host commands, restores state and runs a rematch', async () => {

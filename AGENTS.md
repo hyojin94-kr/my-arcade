@@ -24,6 +24,14 @@
 - 보유 카드 및 확정 전 선택은 공개 스냅샷이나 Realtime에 넣지 않는다. NPC 함수에는 자기 손패, 공개 보드·기록, 상대 수만 전달한다. 서버 쿼리와 정책은 새 migration 파일에서 수정한다.
 - 네트워크 알림은 의미 있는 변경으로 제한한다. 권한 있는 DB 관리자만 만료 정리를 예약한다.
 
+## 운영 자동 배포
+
+- `main`이 GitHub Pages와 Supabase의 운영 소스다. Pages는 `main`의 루트를 게시한다. Supabase는 게임 전용 `arcade-games`의 GitHub Integration으로 루트의 `supabase/`를 읽는다. Deploy to production을 켜고 Automatic branching을 끈 구성을 유지한다.
+- 운영에 배포된 SQL은 수정하거나 재실행하지 않는다. 새 버전의 migration을 추가하고 로컬에서 테스트한다. 운영에는 GitHub Integration이 migration 이력에 없는 버전만 적용한다.
+- 공개 페이지와 백엔드의 배포 완료 시점은 다를 수 있다. 호환 DB 변경을 먼저 배포하고 적용을 확인한 다음 그 변경을 사용하는 UI를 활성화한다.
+- `main`에 반영한 뒤 Pages의 배포 SHA와 Supabase의 Deployments 및 migration 이력을 확인한다. 별도 배포용 GitHub Actions, DB 비밀번호, Secret Key, Service Role Key를 추가하지 않는다. 운영 Auth 설정은 Supabase 대시보드에서 관리한다.
+- 실제 검증에는 독립 브라우저 프로필을 사용한다. Mock은 `mode=mock`으로 열고 같은 출처의 두 탭에서 확인한다. 실서버 익명 세션은 방을 만들거나 참가할 때 생성한다.
+
 ## 변경 및 검증
 
 - 기존 2인 + NPC 4명, NPC별 난이도·이름, 플레이어 색, 순차 배치와 효과, 소리 토글, 속도, 최종 순위를 보존한다.

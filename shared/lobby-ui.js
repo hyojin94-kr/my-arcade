@@ -237,10 +237,10 @@ $('join-form').onsubmit = event => {
 
 try {
   backend = await lobbyBackend(mode);
-  const profile = await backend.profile();
-  $('nickname').value = profile.nickname;
   $('entry').hidden = false;
-  if (ROOM_CODE.test(codeFromUrl)) {
+  const profile = await backend.profile();
+  $('nickname').value ||= profile?.nickname ?? '';
+  if (profile && ROOM_CODE.test(codeFromUrl)) {
     try {
       attach(await backend.snapshot(codeFromUrl));
     } catch {

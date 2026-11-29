@@ -16,6 +16,9 @@ export function getSupabase() {
 
 export async function rpc(client, name, args) {
   const { data, error } = await client.rpc(name, args);
+  if (error?.code === 'PGRST202') {
+    throw new Error('게임 서버 배포를 기다리는 중입니다. 잠시 후 다시 시도해 주세요.');
+  }
   if (error) throw new Error(error.message);
   return data;
 }

@@ -1,7 +1,7 @@
 // Only public values from the dedicated arcade-games Supabase project.
 export const config = Object.freeze({
-  supabaseUrl: '',
-  publishableKey: '',
+  supabaseUrl: 'https://kdkhhexratmwwbvzmocz.supabase.co',
+  publishableKey: 'sb_publishable_wGlA7FQuQeGbZMnqO7Zy8g_hhV2zxIJ',
 });
 
 export const onlineConfigured = Boolean(
