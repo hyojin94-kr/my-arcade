@@ -1,12 +1,13 @@
+import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/preferences.js';
 import {
-  LEVELS, ROUND_COUNT, bull, createMatch, submitCard, submitRow,
-  resolve, advanceRound, matchView, rankings,
+  LEVELS, ROUND_COUNT, bull, dealNumber, turnNumber, createMatch, submitCard, submitRow,
+  resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
 import { accent, cardBody, createPresenter } from './presentation.js';
-import { autoInput, latestReplay, penaltyHistory } from './match-events.js';
-import { clockOptions, phaseKey } from '../../shared/play-settings.js';
+import { autoInput, dealRows, latestReplay, penaltyHistory } from './match-events.js';
+import { clockOptions, phaseKey, roundOptions } from '../../shared/play-settings.js';
 import { gameAudio } from '../../shared/audio.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
@@ -30,6 +31,7 @@ bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuid
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
 const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
+$('local-rounds').innerHTML = roundOptions.map(value=>`<option value="${value}">${value}라운드</option>`).join('');
 $('local-time').innerHTML = clockOptions.map(value => `<option value="${value}">${value ? value+'초' : '시간제한 없음'}</option>`).join('');
 
 
@@ -120,7 +122,7 @@ function startOffline() {
       level: seat.querySelector('select')?.value ?? 'human',
     };
   });
-  offlineMatch = createMatch('local', players, { manual: true });
+  offlineMatch = createMatch('local', players, { manual:true, totalRounds:Number($('local-rounds').value) });
   $('setup').hidden = true;
   $('game').hidden = false;
   $('reset').hidden = false;
@@ -179,7 +181,7 @@ function drawGuide(view, count) {
 }
 
 function paint(view) {
-  $('round').textContent = `라운드 ${view.round} / ${ROUND_COUNT}`;
+  $('round').textContent = turnLabel(view);
   presenter.draw({ ...view, present }, cursor, {
     allowTake: view.phase === 'take' && view.pending.seat === view.own?.seat && !view.substitutes?.[view.own.seat] && !running,
   });
@@ -190,9 +192,12 @@ function paint(view) {
   $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (+${entry.penalty}점)` : ''}</li>`).join('');
   const penalties = penaltyHistory(view, cursor);
   $('penalty-panel').hidden = !penalties.length;
-  $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${entry.round} · ${escapeHtml(view.players[entry.seat].name)}</strong>
+  $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${dealNumber(entry.round)} · 턴 ${turnNumber(entry.round)} · ${escapeHtml(view.players[entry.seat].name)}</strong>
     <div>${entry.card}번 카드 → ${entry.row + 1}번 줄 · +${entry.penalty}점 (누적 ${entry.total}점)</div>
     <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : '이전 기록'} · 가져간 카드 ${entry.taken?.join(', ') ?? '기록 없음'}</div></li>`).join('');
+  const completed = Math.floor(cursor/(view.players.length * ROUND_COUNT));
+  $('round-log').hidden = !completed;
+  $('round-tables').innerHTML = Array.from({length:completed},(_,index)=>scoreTable(view,index+1)).join('');
   $('replay').disabled = !latestReplay(view,cursor);
   paintActions(view);
   startLocalClock(view);
@@ -223,7 +228,7 @@ const serverNow = () => serverClock ? serverClock.now + performance.now() - serv
 function inputLocked() {
   const clock = local ? localClock : latest;
   const now = local ? Date.now() : serverNow();
-  return clock?.deadline != null && (now < clock.opensAt || now >= clock.deadline);
+  return clock?.deadline != null && now >= clock.deadline;
 }
 
 function paintClock() {
@@ -233,12 +238,14 @@ function paintClock() {
     return;
   }
   const clock = local ? localClock : latest;
-  const visible = clock?.deadline != null && ['pick','take'].includes(latest?.phase) && !rendering;
+  const visible = clock?.deadline != null && ['pick','take','round-end'].includes(latest?.phase) && !rendering;
   $('countdown').hidden = !visible;
   if (visible) {
     const now = local ? Date.now() : serverNow();
     const left = Math.max(0, clock.deadline - Math.max(now,clock.opensAt));
-    $('remaining').textContent = now < clock.opensAt ? '테이블 정리 중' : `남은 시간 ${Math.ceil(left/1000)}초`;
+    const seconds = Math.ceil(left/1000);
+    $('remaining').textContent = latest.phase === 'round-end' ? `전환까지 ${seconds}초`
+      : now < clock.opensAt ? `선택 가능 · 제한시간 ${seconds}초` : `남은 시간 ${seconds}초`;
     $('clock-bar').max = clock.deadline - clock.opensAt;
     $('clock-bar').value = left;
     $('countdown').classList.toggle('urgent', now >= clock.opensAt && left <= 5000);
@@ -270,7 +277,7 @@ async function pulse() {
   pulseRunning = true;
   let backoff = 0;
   try {
-    apply(await backend.command('pulse',code,{ matchId:latest.id }));
+    apply(await backend.command('pulse',code,{ matchId:latest.id, revision }));
   } catch {
     backoff = 2500;
   } finally {
@@ -280,7 +287,7 @@ async function pulse() {
 }
 
 function paintActions(view) {
-  const { phase, own, pending, players, scores, picked, handoff } = view;
+  const { phase, own, pending, players, picked, handoff } = view;
   const ownName = own ? escapeHtml(players[own.seat].name) : '';
   let content;
   switch (phase) {
@@ -310,16 +317,21 @@ function paintActions(view) {
         : `<p>${escapeHtml(players[pending.seat].name)}님의 줄 선택을 기다리고 있습니다.</p>`;
       break;
     case 'next':
-      content = `<h3>라운드 종료</h3>${button('다음 라운드', 'next')}`;
+      content = `<h3>턴 종료</h3>${button('다음 턴', 'next')}`;
       break;
-    case 'end': {
-      const places = rankings(players, scores);
-      const winners = places.filter(place => place.rank === 1).map(place => escapeHtml(place.name)).join(' · ');
-      content = `<h2>${winners} 승리! 🎉</h2><p>10라운드 완료</p><ol>${places.map(place =>
-        `<li value="${place.rank}">${escapeHtml(place.name)} · ${place.score}점</li>`).join('')}</ol>
-        ${local ? button('한 판 더', 'again') : '<a class="button primary" id="results-lobby">대기실에서 재대결</a>'}`;
+    case 'round-end': {
+      const ready = !local && view.roundReady?.[own?.seat];
+      content = `<h3>라운드 ${dealNumber(view.round)} 종료</h3>
+        ${button(ready ? '준비 완료' : '다음 라운드 시작','round-ready',ready ? 'disabled' : '')}
+        ${scoreTable(view,dealNumber(view.round))}`;
       break;
     }
+    case 'end':
+      content = awards(view) + `<div class="actions">
+        ${local ? button('한 판 더','again') : '<a class="button primary" id="results-lobby">대기실에서 재대결</a>'}
+        <a class="button secondary" href="../../">포털로 돌아가기</a>
+        </div>`;
+      break;
   }
   $('action').innerHTML = content;
   if ($('results-lobby')) $('results-lobby').href = $('lobby-link').href;
@@ -348,8 +360,10 @@ async function accept(view) {
     const reveal = event?.reveal ?? latest.reveal;
     if (!event && (!reveal.length || round === disclosedRound)) break;
     rendering = controller;
-    const stage = { ...latest, present, phase:'placing', round, reveal, rows:displayed.rows, scores:displayed.scores };
-    $('round').textContent = `라운드 ${round} / ${ROUND_COUNT}`;
+    const newDeck = event && turnNumber(round) === 1 && latest.events[cursor-1]?.round !== round;
+    const stage = { ...latest, present, phase:'placing', round, reveal,
+      rows:newDeck ? dealRows(latest,round) ?? displayed.rows : displayed.rows, scores:displayed.scores };
+    $('round').textContent = turnLabel(stage);
     $('countdown').hidden = true;
     paintActions(stage);
     presenter.draw(stage,cursor);
@@ -390,7 +404,7 @@ $('replay').onclick = async () => {
   let frame = latestReplay(latest,cursor);
   if (!frame) return;
   const { signal } = replay = new AbortController();
-  $('replay-title').textContent = `라운드 ${frame.round} 다시보기`;
+  $('replay-title').textContent = `${dealNumber(frame.round)}라운드 ${turnNumber(frame.round)}턴 다시보기`;
   $('replay-status').textContent = '카드 공개 및 정렬';
   if (tools.open) tools.close();
   dialog.showModal();
@@ -402,7 +416,7 @@ $('replay').onclick = async () => {
     await replayPresenter.place(frame,event,index,signal);
     frame = { ...frame, rows:event.rows, scores:event.scores };
   }
-  if (!signal.aborted) $('replay-status').textContent = `라운드 ${frame.round} 종료`;
+  if (!signal.aborted) $('replay-status').textContent = `${turnNumber(frame.round)}턴 종료`;
 };
 
 dialog.addEventListener('close',() => {
@@ -478,6 +492,7 @@ async function perform(event) {
     if (action === 'take') submitRow(offlineMatch, player, round, seq, row);
     if (offlineMatch.phase === 'reveal') resolve(offlineMatch);
     if (action === 'next') advanceRound(offlineMatch);
+    if (action === 'round-ready') startNextDeal(offlineMatch);
     syncOffline();
     return;
   }

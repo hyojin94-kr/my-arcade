@@ -457,3 +457,16 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 [data-layout="landscape"] .turn-order { font-size: .56rem; min-width: .83rem; }
 [data-layout="landscape"] .own-tag { font-size: .55rem; }
 [data-layout="landscape"] #game .row-label { font-size: .68rem; line-height: 1; }
+
+.standing-table { border-collapse: collapse; width: 100%; color: var(--text); font-size: .85rem; }
+.standing-table caption { text-align: start; color: var(--gold); font-weight: 700; padding-block: .5rem; }
+.standing-table :is(th,td) { padding: .32rem .38rem; border-bottom: 1px solid var(--line); text-align: end; }
+.standing-table th:first-child { text-align: start; overflow-wrap: anywhere; }
+.awards { display: grid; gap: .55rem; }
+.podium { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(85px,100%),1fr)); align-items: end; gap: .4rem; }
+.podium-place { display: grid; gap: .22rem; justify-items: center; padding: .68rem .32rem; text-align: center; border: 1px solid #bdb9ad; border-radius: .45rem .45rem .15rem .15rem; color: #e5e1d7; background: #202837; overflow-wrap: anywhere; }
+.podium-place.place-1 { padding-top: 1.8rem; border-color: var(--gold); color: var(--gold); background: #343024; }
+.podium-place.place-3 { border-color: #c38a62; color: #efbc91; }
+.winner-crest { width: 34px; height: 39px; display: grid; place-items: start center; background: url("../../assets/bull-crest.svg") center bottom / 26px no-repeat; font-size: 1.08rem; }
+.final-standing { margin: 0; padding-inline-start: 1.6rem; }
+[data-layout="landscape"] .standing-table { font-size: .73rem; }

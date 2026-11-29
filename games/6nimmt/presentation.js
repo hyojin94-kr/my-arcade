@@ -1,4 +1,4 @@
-import { bull, rowScore } from './rules.js';
+import { bull, dealNumber, rowScore } from './rules.js';
 import { effect } from './effects.js';
 import { escapeHtml } from '../../shared/dom.js';
 
@@ -35,6 +35,7 @@ function seatStatus(view, seat) {
   if (view.players[seat].level !== 'human') return ['NPC', ''];
   if (view.present && !view.present.includes(view.players[seat].id)) return ['연결 끊김', 'away'];
   if (view.phase === 'take' && view.pending.seat === seat) return ['줄 선택 중', ''];
+  if (view.phase === 'round-end') return view.roundReady?.[seat] ? ['✓ 준비 완료','ready'] : ['결과 확인 중',''];
   if (view.phase === 'pick') return view.picked[seat] ? ['✓ 선택 완료', 'ready'] : ['◷ 카드 선택 중', ''];
   return view.phase === 'placing' ? ['배치 중', ''] : ['', ''];
 }
@@ -56,7 +57,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function drawBoard(view, count, { allowTake = false, fresh, emptyRow } = {}) {
-    const owners = new Map(view.events.slice(0, count).map(event => [event.card, event.seat]));
+    const owners = new Map(view.events.slice(0,count).filter(event=>dealNumber(event.round)===dealNumber(view.round)).map(event => [event.card, event.seat]));
     const viewer = view.viewerSeat ?? view.own?.seat;
     board.innerHTML = view.rows.map((row, index) => {
       const shown = index === emptyRow ? [] : row;
