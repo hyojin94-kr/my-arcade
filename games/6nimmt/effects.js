@@ -1,6 +1,6 @@
 const particles = ['#ff7043', '#ffda79', '#fff'];
 
-export function effect(row, { penalty }, landing) {
+export function effect(row, { penalty }, landing, { shatter = true, label = true, layer = document.body } = {}) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const exploding = penalty > 0 && !landing;
   const target = landing ? row.querySelector('.fresh') : row;
@@ -14,14 +14,14 @@ export function effect(row, { penalty }, landing) {
     node.className = `fx ${kind}`;
     node.setAttribute('aria-hidden', 'true');
     Object.assign(node.style, { left, top });
-    document.body.append(node);
+    layer.append(node);
     setTimeout(() => node.remove(), duration);
     return node;
   }
 
   if (exploding) {
-    effectNode('div', 'boom', 900).textContent = `💥 +${penalty}점`;
-    row.querySelectorAll('.card').forEach((card, index) => {
+    if (label) effectNode('div', 'boom', 900).textContent = `💥 +${penalty}점`;
+    if (shatter) row.querySelectorAll('.card').forEach((card, index) => {
       card.style.setProperty('--dx', `${(index - 2) * 30}px`);
       card.style.setProperty('--rot', `${(index - 2) * 35}deg`);
       card.classList.add('shatter');

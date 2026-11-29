@@ -31,6 +31,9 @@
             <option value="single">싱글 플레이 · 1인 + NPC 5명</option>
           </select>
         </label>
+        <label class="field">카드 · 줄 선택 제한시간
+          <select id="local-time"></select>
+        </label>
         <div id="seats" class="seat-grid"></div>
         <button class="button primary" type="submit">게임 시작</button>
       </form>
@@ -40,6 +43,7 @@
       <div id="scores" class="scores"></div>
       <div class="table-header">
         <h2 id="round"></h2>
+        <button class="button secondary" id="replay" type="button" disabled>마지막 턴 다시보기</button>
         <label>배치 속도
           <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
         </label>
@@ -47,8 +51,15 @@
       <div id="board" class="board"></div>
       <p id="status" role="status" hidden></p>
       <div id="reveal" class="reveal" hidden></div>
+      <div id="countdown" class="countdown" hidden>
+        <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
+      </div>
       <div id="action" class="panel stack"></div>
       <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
+      <details id="penalty-panel" class="panel" hidden>
+        <summary>라운드별 벌점 기록</summary><ol id="penalty-log"></ol>
+      </details>
+      <button class="button secondary" id="withdraw" type="button" hidden>경기에서 나가기</button>
       <button class="button secondary" id="reset" type="button">새 게임 설정</button>
     </section>
     <details class="panel rules">
@@ -57,6 +68,15 @@
       <p>55는 7점, 나머지 11의 배수는 5점, 10의 배수는 3점, 5의 배수는 2점, 그 외 카드는 1점입니다. 10라운드 뒤 벌점이 가장 적은 사람이 승리합니다. 동점은 공동 순위입니다.</p>
     </details>
   </main>
+  <dialog id="replay-dialog" aria-labelledby="replay-title">
+    <div class="replay-heading"><h2 id="replay-title"></h2><form method="dialog"><button class="button secondary">다시보기 종료</button></form></div>
+    <div class="stack">
+      <div id="replay-scores" class="scores"></div>
+      <div id="replay-board" class="board"></div>
+      <p id="replay-status" role="status"></p>
+      <div id="replay-cards" class="reveal"></div>
+    </div>
+  </dialog>
   <script type="module" src="./play.js"></script>
 </body>
 </html>

@@ -1,8 +1,10 @@
 import {
-  LEVELS, ROUND_COUNT, bull, rowScore, createMatch, submitCard, submitRow,
+  LEVELS, ROUND_COUNT, bull, createMatch, submitCard, submitRow,
   resolve, advanceRound, matchView, rankings,
 } from './rules.js';
-import { effect } from './effects.js';
+import { accent, cardBody, createPresenter } from './presentation.js';
+import { autoInput, latestReplay, penaltyHistory } from './match-events.js';
+import { clockOptions, phaseKey } from '../../shared/play-settings.js';
 import { gameAudio } from '../../shared/audio.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
@@ -14,19 +16,32 @@ const audio = gameAudio(() => $('sound').checked);
 const params = new URLSearchParams(location.search);
 const code = params.get('code')?.toUpperCase();
 const local = !params.has('code');
-const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
-const accent = seat => seat === undefined ? '' : `style="--accent:${colors[seat]}"`;
-const cardBody = number => `<b>${number}</b><span>🐂 ${bull(number)}</span>`;
 const button = (label, action, extra = '') =>
   `<button class="button primary" type="button" data-action="${action}" ${extra}>${label}</button>`;
-const wait = ms => new Promise(done => setTimeout(done, ms));
+const speed = () => Number($('speed').value);
+const dialog = $('replay-dialog');
+const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
+const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
+const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
+$('local-time').innerHTML = clockOptions.map(value => `<option value="${value}">${value ? value+'초' : '시간제한 없음'}</option>`).join('');
+
 
 let offlineMatch;
 let latest;
 let displayed;
 let cursor = 0;
-let animation = false;
-let generation = 0;
+let rendering;
+let replay;
+let disclosedRound = 0;
+let localClock;
+let localTimer;
+let viewerSeat;
+let serverClock;
+let roomSettings;
+let present;
+let pulseTimer;
+let pulseRunning = false;
+let withdrawing = false;
 let running = false;
 let selected = null;
 let handed = false;
@@ -71,11 +86,16 @@ function setupFields() {
 }
 
 function resetDisplay() {
-  generation++;
+  rendering?.abort();
+  rendering = undefined;
+  if (dialog.open) dialog.close();
   latest = null;
   displayed = null;
   cursor = 0;
-  animation = false;
+  disclosedRound = 0;
+  clearTimeout(localTimer);
+  localClock = undefined;
+  viewerSeat = undefined;
   selected = null;
   handed = false;
   errorText('');
@@ -109,45 +129,119 @@ function syncOffline() {
     actor = humans[picks[first] === null ? first : 1 - first].id;
   }
   const view = structuredClone(matchView(offlineMatch, actor));
+  if (phase === 'pick' || phase === 'take') viewerSeat = view.own.seat;
+  view.viewerSeat = viewerSeat;
   view.handoff = humans.length > 1 && phase === 'pick' && !handed;
   accept(view);
 }
 
-function paint(view, event = null, landed = false) {
-  const { players, rows, scores, round, reveal, phase, own, pending, events } = view;
-  const owners = new Map(events.slice(0, cursor).map(entry => [entry.card, entry.seat]));
-  if (landed) owners.set(event.card, event.seat);
-  $('scores').innerHTML = players.map((player, seat) =>
-    `<div class="score" ${accent(seat)}>${escapeHtml(player.name)}<b>${scores[seat]}점</b></div>`).join('');
-  $('round').textContent = `라운드 ${round} / ${ROUND_COUNT}`;
-  const mayTake = phase === 'take' && pending.seat === own?.seat && !running;
-  $('board').innerHTML = rows.map((row, index) => `
-    <div class="row ${event?.row === index ? event.penalty ? 'penalty' : 'target' : ''}">
-      <span class="row-label">${index + 1}줄</span>
-      ${row.map(number => `<div class="card ${landed && event.card === number ? 'fresh' : ''}" data-penalty="${bull(number)}" ${accent(owners.get(number))}>${cardBody(number)}</div>`).join('')}
-      ${'<div class="empty" aria-hidden="true">·</div>'.repeat(5 - row.length)}
-      ${mayTake ? `<button class="button take" type="button" data-action="take" data-row="${index}" aria-label="${index + 1}줄 가져가기, ${rowScore(row)}점">${rowScore(row)}점</button>` : ''}
-    </div>`).join('');
-
-  const doneSeats = new Set(events.slice(0, cursor).filter(entry => entry.round === round).map(entry => entry.seat));
-  if (landed) doneSeats.add(event.seat);
-  $('reveal').hidden = !reveal.length;
-  $('reveal').innerHTML = reveal.map(({ card, seat }) => `
-    <div class="revealed ${seat === event?.seat ? 'active' : ''} ${doneSeats.has(seat) ? 'done' : ''}" ${accent(seat)}>
-      <span>${escapeHtml(players[seat].name)}</span><div class="card" data-penalty="${bull(card)}">${cardBody(card)}</div>
-    </div>`).join('');
-
+function updateStatus(view, event) {
   const status = $('status');
   status.textContent = event
-    ? `${players[event.seat].name} · ${event.card}번 카드 → ${event.row + 1}줄${event.penalty ? ` · 벌점 +${event.penalty}점` : ''}`
-    : phase === 'take' ? `${players[pending.seat].name} · ${pending.card}번 카드` : '';
+    ? `${view.players[event.seat].name} · ${event.card}번 카드 → ${event.row + 1}줄${event.penalty ? ` · 벌점 +${event.penalty}점` : ''}`
+    : view.phase === 'take' ? `${view.players[view.pending.seat].name} · ${view.pending.card}번 카드` : '';
   status.hidden = !status.textContent;
   status.classList.toggle('penalty-text', Boolean(event?.penalty));
+}
 
-  const history = events.slice(0, cursor).filter(entry => entry.round === (events[cursor - 1]?.round ?? round));
+function paint(view) {
+  $('round').textContent = `라운드 ${view.round} / ${ROUND_COUNT}`;
+  presenter.draw({ ...view, present }, cursor, {
+    allowTake: view.phase === 'take' && view.pending.seat === view.own?.seat && !view.substitutes?.[view.own.seat] && !running,
+  });
+  updateStatus(view);
+  const history = view.events.slice(0, cursor).filter(entry => entry.round === (view.events[cursor - 1]?.round ?? view.round));
   $('log-panel').hidden = !history.length;
-  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (+${entry.penalty}점)` : ''}</li>`).join('');
+  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (+${entry.penalty}점)` : ''}</li>`).join('');
+  const penalties = penaltyHistory(view, cursor);
+  $('penalty-panel').hidden = !penalties.length;
+  $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${entry.round} · ${escapeHtml(view.players[entry.seat].name)}</strong>
+    <div>${entry.card}번 카드 → ${entry.row + 1}번 줄 · +${entry.penalty}점 (누적 ${entry.total}점)</div>
+    <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : '이전 기록'} · 가져간 카드 ${entry.taken?.join(', ') ?? '기록 없음'}</div></li>`).join('');
+  $('replay').disabled = !latestReplay(view,cursor);
   paintActions(view);
+  startLocalClock(view);
+  paintClock();
+}
+
+function startLocalClock(view) {
+  if (!local) return;
+  const seconds = Number($('local-time').value);
+  const key = !view.handoff && ['pick','take'].includes(view.phase) && seconds ? `${phaseKey(view)}:${view.own.seat}` : null;
+  if (key === localClock?.key) return;
+  clearTimeout(localTimer);
+  localClock = undefined;
+  if (!key) return;
+  localClock = { key, opensAt: Date.now(), deadline: Date.now() + seconds * 1000 };
+  localTimer = setTimeout(() => {
+    if (localClock?.key !== key || !latest || rendering) return;
+    selected = null;
+    handed = false;
+    autoInput(offlineMatch,view.own.seat);
+    if (offlineMatch.phase === 'reveal') resolve(offlineMatch);
+    syncOffline();
+  }, seconds * 1000);
+}
+
+const serverNow = () => serverClock ? serverClock.now + performance.now() - serverClock.observed : Date.now();
+
+function inputLocked() {
+  const clock = local ? localClock : latest;
+  const now = local ? Date.now() : serverNow();
+  return clock?.deadline != null && (now < clock.opensAt || now >= clock.deadline);
+}
+
+function paintClock() {
+  if (!local && rendering && latest?.deadline != null && serverNow() >= latest.opensAt) {
+    // A delayed animation yields to an already open server input window.
+    settle();
+    return;
+  }
+  const clock = local ? localClock : latest;
+  const visible = clock?.deadline != null && ['pick','take'].includes(latest?.phase) && !rendering;
+  $('countdown').hidden = !visible;
+  if (visible) {
+    const now = local ? Date.now() : serverNow();
+    const left = Math.max(0, clock.deadline - Math.max(now,clock.opensAt));
+    $('remaining').textContent = now < clock.opensAt ? '테이블 정리 중' : `남은 시간 ${Math.ceil(left/1000)}초`;
+    $('clock-bar').max = clock.deadline - clock.opensAt;
+    $('clock-bar').value = left;
+    $('countdown').classList.toggle('urgent', now >= clock.opensAt && left <= 5000);
+  }
+  const pick = $('confirm-pick');
+  if (pick) pick.disabled = selected === null || running || inputLocked();
+  for (const button of $('board').querySelectorAll('.take')) button.disabled = running || inputLocked();
+}
+
+function schedulePulse(backoff = 0) {
+  clearTimeout(pulseTimer);
+  if (local || !latest || withdrawing || pulseRunning) return;
+  const { deadline, ownLease, nextLease, opensAt, phase, pending, picked, substitutes } = latest;
+  const now = serverNow();
+  const dates = [];
+  if (roomSettings?.replaceMissing) {
+    dates.push(ownLease == null ? now : ownLease - roomSettings.reconnectSeconds * 500);
+    if (nextLease != null) dates.push(nextLease);
+    const substituteCanAct = phase === 'pick' && substitutes?.some((value,seat) => value && !picked[seat])
+      || phase === 'take' && substitutes?.[pending.seat];
+    if (substituteCanAct) dates.push(opensAt ?? now);
+  }
+  if (deadline != null) dates.push(deadline);
+  if (dates.length) pulseTimer = setTimeout(pulse, Math.max(backoff,100,Math.min(...dates)-now+60));
+}
+
+async function pulse() {
+  if (!latest || withdrawing || pulseRunning) return;
+  pulseRunning = true;
+  let backoff = 0;
+  try {
+    apply(await backend.command('pulse',code,{ matchId:latest.id }));
+  } catch {
+    backoff = 2500;
+  } finally {
+    pulseRunning = false;
+    schedulePulse(backoff);
+  }
 }
 
 function paintActions(view) {
@@ -158,9 +252,11 @@ function paintActions(view) {
     case 'pick':
       if (handoff) {
         content = `<h3 ${accent(own.seat)}>${ownName} 차례</h3><p>기기를 넘겨주세요. 상대방은 화면을 보지 마세요.</p>${button('내 카드 보기', 'hand')}`;
+      } else if (own && view.substitutes?.[own.seat]) {
+        content = '<p>서버에서 좌석 복구를 기다리고 있습니다.</p>';
       } else if (own && own.pick === null) {
         content = `<h3>${ownName} · 카드 선택</h3><div class="hand" ${accent(own.seat)}>${own.hand.map(number =>
-          `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-action="select" data-card="${number}" data-penalty="${bull(number)}" aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${bull(number)}점">${cardBody(number)}</button>`).join('')}</div>
+          `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-own="true" data-action="select" data-card="${number}" data-penalty="${bull(number)}" aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${bull(number)}점">${cardBody(number)}</button>`).join('')}</div>
           ${button('선택 확정', 'pick', 'id="confirm-pick"' + (selected === null || running ? ' disabled' : ''))}`;
       } else {
         const waiting = players.filter((player, seat) => !picked[seat]).map(player => escapeHtml(player.name)).join(', ');
@@ -168,13 +264,13 @@ function paintActions(view) {
       }
       break;
     case 'reveal':
-      content = `<h3>동시 공개</h3><p>작은 숫자부터 차례대로 배치합니다.</p>${button('작은 카드부터 배치', 'resolve')}`;
+      content = '<p>카드를 공개하고 있습니다…</p>';
       break;
     case 'placing':
       content = '<p>카드를 순서대로 배치하고 있습니다…</p>';
       break;
     case 'take':
-      content = pending.seat === own?.seat
+      content = pending.seat === own?.seat && !view.substitutes?.[own?.seat]
         ? '<h3>가져갈 줄을 선택하세요</h3><p>모든 줄 끝보다 작은 카드입니다. 테이블에서 벌점 버튼을 누르세요.</p>'
         : `<p>${escapeHtml(players[pending.seat].name)}님의 줄 선택을 기다리고 있습니다.</p>`;
       break;
@@ -199,55 +295,113 @@ async function accept(view) {
   if (!latest) {
     latest = displayed = view;
     cursor = view.events.length;
+    if (view.reveal.length) disclosedRound = view.round;
     paint(view);
     return;
   }
-  const old = latest;
   latest = view;
-  if (animation) return;
-  if (old.phase === 'pick' && view.phase === 'reveal') audio.play('reveal');
-  if (cursor === view.events.length) {
-    displayed = view;
-    paint(view);
+  if (rendering) return;
+  if (document.hidden) {
+    settle();
     return;
   }
-
-  animation = true;
-  const renderGeneration = generation;
-  let lastRound = old.reveal.length ? old.round : -1;
-  while (cursor < latest.events.length) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  while (!signal.aborted) {
     const event = latest.events[cursor];
-    if (lastRound !== event.round) audio.play('reveal');
-    lastRound = event.round;
-    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : Number($('speed').value);
-    const stage = {
-      ...latest, phase: 'placing', round: event.round, reveal: event.reveal,
-      rows: displayed.rows, scores: displayed.scores,
-    };
-    paint(stage, event);
-    if (event.penalty) {
-      effect($('board').children[event.row], event, false);
-      audio.play('boom');
+    const round = event?.round ?? latest.round;
+    const reveal = event?.reveal ?? latest.reveal;
+    if (!event && (!reveal.length || round === disclosedRound)) break;
+    rendering = controller;
+    const stage = { ...latest, present, phase:'placing', round, reveal, rows:displayed.rows, scores:displayed.scores };
+    $('round').textContent = `라운드 ${round} / ${ROUND_COUNT}`;
+    $('countdown').hidden = true;
+    paintActions(stage);
+    presenter.draw(stage,cursor);
+    if (round !== disclosedRound) {
+      disclosedRound = round;
+      await presenter.disclose(stage,cursor,signal);
+      if (signal.aborted) return;
     }
-    await wait(ms * .55);
-    if (renderGeneration !== generation) return;
-    displayed = { ...stage, rows: event.rows, scores: event.scores };
-    paint(displayed, event, true);
-    effect($('board').children[event.row], event, true);
-    audio.play('place');
+    if (!event) continue;
+    updateStatus(stage,event);
+    await presenter.place(stage,event,cursor,signal);
+    if (signal.aborted) return;
     cursor++;
-    await wait(ms * .45);
-    if (renderGeneration !== generation) return;
+    displayed = { ...stage, rows:event.rows, scores:event.scores };
   }
-  animation = false;
+  rendering = undefined;
+  const ended = displayed.phase !== 'end' && latest.phase === 'end';
   displayed = latest;
   paint(latest);
-  if (latest.phase === 'end') audio.play('win');
+  if (ended) audio.play('win');
+}
+
+function settle() {
+  if (!latest) return;
+  rendering?.abort();
+  rendering = undefined;
+  cursor = latest.events.length;
+  disclosedRound = latest.reveal.length ? latest.round : 0;
+  displayed = latest;
+  paint(latest);
+}
+
+$('replay').onclick = async () => {
+  if (!latest || dialog.open) return;
+  let frame = latestReplay(latest,cursor);
+  if (!frame) return;
+  const { signal } = replay = new AbortController();
+  $('replay-title').textContent = `라운드 ${frame.round} 다시보기`;
+  $('replay-status').textContent = '카드 공개 및 정렬';
+  dialog.showModal();
+  replayPresenter.draw(frame,frame.start,{showState:false});
+  await replayPresenter.disclose(frame,frame.start,signal);
+  for (let index = frame.start; index < frame.events.length && !signal.aborted; index++) {
+    const event = frame.events[index];
+    $('replay-status').textContent = `${frame.players[event.seat].name} · ${event.card}번 → ${event.row + 1}줄${event.penalty ? ` · +${event.penalty}점` : ''}`;
+    await replayPresenter.place(frame,event,index,signal);
+    frame = { ...frame, rows:event.rows, scores:event.scores };
+  }
+  if (!signal.aborted) $('replay-status').textContent = `라운드 ${frame.round} 종료`;
+};
+
+dialog.addEventListener('close',() => {
+  replay?.abort();
+  replay = undefined;
+  if (latest && !rendering) paint(latest);
+});
+
+function apply(room) {
+  if (room.game !== '6nimmt') return errorText('이 방은 다른 게임에 속합니다.');
+  if (room.revision < revision) return;
+  if (!room.match) {
+    location.replace($('lobby-link').href);
+    return;
+  }
+  roomSettings = room.settings;
+  if (room.match.serverNow != null && (!serverClock || room.match.serverNow >= serverClock.now)) {
+    serverClock = { now:room.match.serverNow, observed:performance.now() };
+  }
+  $('game').hidden = false;
+  $('withdraw').hidden = !roomSettings.replaceMissing || room.status !== 'playing';
+  if (room.revision === revision && latest) {
+    if (room.match.serverNow >= (latest.serverNow ?? 0)) {
+      latest = { ...latest, nextLease:room.match.nextLease, ownLease:room.match.ownLease, serverNow:room.match.serverNow };
+    }
+    paintClock();
+    schedulePulse();
+    return;
+  }
+  revision = room.revision;
+  if (!latest || latest.id !== room.match.id || latest.round !== room.match.round || room.match.own?.pick != null) selected = null;
+  accept(room.match).catch(error => { settle(); errorText(error.message); });
+  schedulePulse();
 }
 
 async function perform(event) {
   const control = event.target.closest('[data-action]');
-  if (!control || control.disabled || !latest || animation || running) return;
+  if (!control || control.disabled || !latest || rendering || running) return;
   const action = control.dataset.action;
   errorText('');
   if (action === 'hand') {
@@ -263,13 +417,14 @@ async function perform(event) {
       card.classList.toggle('selected', active);
       card.setAttribute('aria-pressed', String(active));
     }
-    $('confirm-pick').disabled = false;
+    paintClock();
     return;
   }
   if (action === 'again') {
     startOffline();
     return;
   }
+  if ((action === 'pick' || action === 'take') && inputLocked()) return;
   const { round, own } = latest;
   const player = latest.players[own.seat].id;
   const row = Number(control.dataset.row);
@@ -281,7 +436,7 @@ async function perform(event) {
     handed = false;
     if (action === 'pick') submitCard(offlineMatch, player, round, card);
     if (action === 'take') submitRow(offlineMatch, player, round, seq, row);
-    if (action === 'resolve') resolve(offlineMatch);
+    if (offlineMatch.phase === 'reveal') resolve(offlineMatch);
     if (action === 'next') advanceRound(offlineMatch);
     syncOffline();
     return;
@@ -290,7 +445,8 @@ async function perform(event) {
   running = true;
   control.disabled = true;
   try {
-    await backend.command(action, code, { matchId: latest.id, round, seq, row: Number.isFinite(row) ? row : null, card });
+    const result = await backend.command(action, code, { matchId: latest.id, round, seq, row: Number.isFinite(row) ? row : null, card });
+    if (result.rejected) errorText(result.rejected);
     selected = null;
   } catch (error) {
     errorText(error.message);
@@ -298,6 +454,7 @@ async function perform(event) {
     running = false;
     control.disabled = false;
     await refresh();
+    if (!rendering && latest) paint(latest);
   }
 }
 
@@ -325,32 +482,43 @@ if (local) {
     if (!ROOM_CODE.test(code)) throw new Error('초대 코드가 올바르지 않습니다.');
     backend = await lobbyBackend(mode);
     if (!await backend.profile()) throw new Error('대기실에서 먼저 방에 참가하세요.');
-    const apply = room => {
-      if (room.game !== '6nimmt') {
-        errorText('이 방은 다른 게임에 속합니다.');
-        return;
-      }
-      if (!room.match) {
-        location.replace(waitingRoom);
-        return;
-      }
-      if (room.revision < revision) return;
-      if (room.revision === revision) {
-        if (!animation && !running) paint(latest);
-        return;
-      }
-      revision = room.revision;
-      $('game').hidden = false;
-      if (!latest || latest.id !== room.match.id || latest.round !== room.match.round) selected = null;
-      accept(room.match);
-    };
     const current = await backend.snapshot(code, true);
     apply(current);
     refresh = reconcile(() => backend.snapshot(code, true), apply, error => errorText(error.message));
-    channelStop = backend.watch(current, refresh, connected => info(mode === 'mock' ? 'Mock 온라인 경기' :
-      connected ? '온라인 · 실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.'));
+    channelStop = backend.watch(current, refresh, (connected, members) => {
+      present = connected ? members : null;
+      info(mode === 'mock' ? 'Mock 온라인 경기' : connected ? '온라인 · 실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.');
+      if (latest && !rendering) presenter.drawScores({ ...latest, present });
+    });
+    if (roomSettings?.replaceMissing) pulse();
     window.addEventListener('pagehide', event => { if (!event.persisted) channelStop(); });
   } catch (error) {
     errorText(error.message);
   }
 }
+
+$('withdraw').onclick = async () => {
+  if (!latest || !confirm('경기에서 나가면 NPC가 좌석을 이어받습니다. 다시 접속할 수 있습니다.')) return;
+  withdrawing = true;
+  clearTimeout(pulseTimer);
+  try {
+    await backend.command('withdraw',code,{ matchId:latest.id });
+    location.assign('../../');
+  } catch (error) {
+    withdrawing = false;
+    errorText(error.message);
+    schedulePulse();
+  }
+};
+
+setInterval(paintClock,200);
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden && rendering) settle();
+  else if (roomSettings?.replaceMissing) pulse();
+  else schedulePulse();
+});
+window.addEventListener('online',() => {
+  if (roomSettings?.replaceMissing) pulse();
+  else schedulePulse();
+});
+window.addEventListener('orientationchange',() => { if (rendering) settle(); });

@@ -2,6 +2,8 @@ import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
 import { cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
 import { createMatch, matchView, submitCard, submitRow } from '../games/6nimmt/rules.js';
+import { driveMatch } from '../games/6nimmt/match-events.js';
+import { setClock } from './play-settings.js';
 
 const STORAGE = 'my-arcade-mock-rooms-v1';
 const PROFILE = 'my-arcade-mock-profile-v1';
@@ -12,6 +14,33 @@ const load = () => JSON.parse(localStorage.getItem(STORAGE) ?? '{}');
 function roomView(room, viewer) {
   const { id, code, game, host, status, members, settings, revision, match } = room;
   return { id, code, game, host, status, members, settings, revision, viewer, matchId: match?.id ?? null };
+}
+
+function projectMatch(room, viewer, now = Date.now()) {
+  const { match, leases = {} } = room;
+  const pendingLeases = match.players.flatMap((player, seat) => {
+    const expiry = leases[player.id];
+    return expiry != null && (expiry > now || !match.substitutes?.[seat]) ? [expiry] : [];
+  });
+  return {
+    ...matchView(match, viewer), opensAt: match.opensAt, deadline: match.deadline,
+    serverNow: now, substitutes: match.substitutes, ownLease: leases[viewer] ?? null,
+    nextLease: pendingLeases.length ? Math.min(...pendingLeases) : null,
+  };
+}
+
+function maintainSeats(room, viewer, action, now) {
+  if (!room.settings.replaceMissing) return false;
+  const { leases, match } = room;
+  const oldHost = room.host;
+  leases[viewer] = action === 'withdraw' ? now : now + room.settings.reconnectSeconds * 1000;
+  const substitutes = match.players.map(player => player.level === 'human' && leases[player.id] <= now);
+  const changed = substitutes.some((value, seat) => value !== match.substitutes?.[seat]);
+  match.substitutes = substitutes;
+  if (leases[room.host] <= now) {
+    room.host = room.members.find(member => leases[member.id] > now)?.id ?? room.host;
+  }
+  return changed || oldHost !== room.host;
 }
 
 export function createMockBackend() {
@@ -28,7 +57,7 @@ export function createMockBackend() {
   function read(code, includeMatch = false) {
     const room = find(load(), code);
     if (!room.members.some(member => member.id === profile.id)) throw new Error('이 방에 참가하세요.');
-    return { ...roomView(room, profile.id), match: includeMatch && room.match ? matchView(room.match, profile.id) : null };
+    return { ...roomView(room, profile.id), match: includeMatch && room.match ? projectMatch(room, profile.id) : null };
   }
 
   function mutate(action, code, payload) {
@@ -37,6 +66,7 @@ export function createMockBackend() {
       if (Date.now() - room.updated >= ROOM_TTL) delete rooms[key];
     }
     let room;
+    let rejected;
     if (action === 'create') {
       if (!getGame(payload.game) || !profile.nickname) throw new Error('게임과 닉네임을 확인하세요.');
       do { code = roomCode(); } while (rooms[code]);
@@ -56,6 +86,7 @@ export function createMockBackend() {
       room.members.push({ id: profile.id, name: profile.nickname, ready: false });
     } else {
       if (!member) throw new Error('이 방에 참가하세요.');
+      if (action === 'rematch' && room.status === 'finished' && room.leases) maintainSeats(room, profile.id, action, Date.now());
       if (['settings', 'start', 'rematch'].includes(action) && room.host !== profile.id) throw new Error('방장만 설정할 수 있습니다.');
       if (['settings', 'start', 'ready', 'leave'].includes(action) && room.status !== 'waiting') throw new Error('대기 중인 방에서만 가능합니다.');
 
@@ -78,8 +109,16 @@ export function createMockBackend() {
         case 'rematch': {
           if (action === 'rematch') {
             if (room.status !== 'finished') throw new Error('게임이 아직 끝나지 않았습니다.');
+            if (room.leases) {
+              const now = Date.now();
+              const departed = room.members.filter(entry => room.leases[entry.id] <= now);
+              room.members = room.members.filter(entry => !departed.includes(entry));
+              room.settings.humans -= departed.length;
+              room.settings.npcs.push(...departed.map(entry => ({ name: entry.name, level: 'normal' })));
+            }
             room.status = 'waiting';
             room.match = null;
+            delete room.leases;
             room.members.forEach(entry => { entry.ready = false; });
             break;
           }
@@ -91,16 +130,50 @@ export function createMockBackend() {
             ...room.settings.npcs.map((npc, index) => ({ ...npc, id: `npc-${index}` })),
           ];
           room.match = createMatch(crypto.randomUUID(), players);
+          const now = Date.now();
+          setClock(room.match, null, room.settings.selectionSeconds, now);
+          if (room.settings.replaceMissing) {
+            room.leases = Object.fromEntries(room.members.map(entry => [entry.id, now + room.settings.reconnectSeconds * 1000]));
+          }
           room.status = 'playing';
           break;
         }
+        case 'pulse':
+        case 'withdraw':
         case 'pick':
-        case 'take':
-          if (room.status !== 'playing' || room.match.id !== payload.matchId) throw new Error('이미 끝났거나 다른 게임입니다.');
-          if (action === 'pick') submitCard(room.match, profile.id, payload.round, payload.card);
-          else submitRow(room.match, profile.id, payload.round, payload.seq, payload.row);
-          if (room.match.phase === 'end') room.status = 'finished';
+        case 'take': {
+          const { match } = room;
+          if (match?.id !== payload.matchId) throw new Error('이미 끝났거나 다른 게임입니다.');
+          const now = Date.now();
+          const prior = { ...match, events: match.events.slice(), picks: match.picks.slice() };
+          if (action === 'pulse' || action === 'withdraw') {
+            const changed = room.leases && maintainSeats(room, profile.id, action, now);
+            if (room.status === 'playing') driveMatch(match, now);
+            setClock(match, prior, room.settings.selectionSeconds, now);
+            if (match.phase === 'end') room.status = 'finished';
+            const progressed = prior.events.length !== match.events.length || prior.picks.some((pick, i) => pick !== match.picks[i]);
+            if (changed || progressed) {
+              room.revision++;
+              room.updated = now;
+            }
+            if (room.leases || progressed) localStorage.setItem(STORAGE, JSON.stringify(rooms));
+            return { ...roomView(room, profile.id), match: projectMatch(room, profile.id, now) };
+          }
+          if (room.status !== 'playing') throw new Error('이미 끝났거나 다른 게임입니다.');
+          if (match.opensAt > now) throw new Error('카드 연출이 끝날 때까지 기다려 주세요.');
+          if (match.deadline != null && match.deadline <= now) {
+            driveMatch(match, now);
+            rejected = '제한시간이 종료되어 서버가 대신 선택했습니다.';
+          } else {
+            if (room.leases?.[profile.id] <= now) throw new Error('좌석에 다시 접속한 뒤 선택하세요.');
+            if (action === 'pick') submitCard(match, profile.id, payload.round, payload.card);
+            else submitRow(match, profile.id, payload.round, payload.seq, payload.row);
+            if (room.leases) room.leases[profile.id] = now + room.settings.reconnectSeconds * 1000;
+          }
+          setClock(match, prior, room.settings.selectionSeconds, now);
+          if (match.phase === 'end') room.status = 'finished';
           break;
+        }
         default:
           throw new Error('지원하지 않는 동작입니다.');
       }
@@ -109,7 +182,7 @@ export function createMockBackend() {
     room.updated = Date.now();
     room.revision++;
     localStorage.setItem(STORAGE, JSON.stringify(rooms));
-    return roomView(room, profile.id);
+    return { ...roomView(room, profile.id), rejected };
   }
 
   return {

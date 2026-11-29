@@ -85,6 +85,7 @@ export function createMatch(id, players, { manual = false, random = Math.random 
     rows: cards.splice(0, 4).map(card => [card]),
     scores: players.map(() => 0), seen: [], events: [], reveal: [], picks: [], queue: [],
   };
+  match.initialRows = match.rows.map(row => row.slice());
   startRound(match, random);
   return match;
 }
@@ -116,10 +117,13 @@ export function submitCard(match, id, round, card, random = Math.random) {
 
 function recordPlacement(match, index) {
   const { card, seat } = match.queue.shift();
+  const prior = match.rows[index].slice();
+  const forced = targetRow(match.rows, card) < 0;
   const penalty = placeCard(match.rows, card, index);
   match.scores[seat] += penalty;
   match.events.push({
     seq: match.events.length + 1, round: match.round, card, seat, row: index, penalty,
+    taken: penalty ? prior : null, cause: forced ? 'forced' : penalty ? 'sixth' : null,
     rows: match.rows.map(row => row.slice()), scores: match.scores.slice(), reveal: match.reveal,
   });
 }
@@ -164,7 +168,7 @@ export function matchView(match, viewer) {
   const seat = match.players.findIndex(player => player.id === viewer && player.level === 'human');
   const { id, players, round, phase, rows, scores, reveal, events, picks, hands, queue } = match;
   return {
-    id, players, round, phase, rows, scores, reveal, events,
+    id, players, round, phase, rows, scores, reveal, events, initialRows: match.initialRows,
     picked: picks.map(value => value !== null),
     pending: phase === 'take' ? queue[0] : null,
     own: seat < 0 ? null : { seat, hand: hands[seat], pick: picks[seat] },

@@ -47,3 +47,11 @@
 #npc-settings { display: grid; gap: 8px; }
 #room-state { min-height: 1.5em; }
 @media (max-width: 500px) { .entry-actions { align-items: stretch; flex-direction: column; } }
+
+.lease-option {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  color: var(--muted);
+}

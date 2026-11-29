@@ -4,6 +4,7 @@ import { onlineConfigured } from './config.js';
 import { games, getGame } from './catalog.js';
 import { reconcile } from './realtime.js';
 import { ROOM_CODE } from './lobby-rules.js';
+import { clockOptions, leaseOptions } from './play-settings.js';
 import { LEVELS } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
@@ -20,6 +21,8 @@ let busy = false;
 let connected = false;
 let present = null;
 let draft = null;
+let finishTimer;
+let maintainedMatch;
 
 const fail = message => {
   $('error').textContent = message;
@@ -96,9 +99,12 @@ function render() {
       <form id="room-settings" class="settings stack">
         <h3>좌석 설정</h3>
         <div class="settings-grid">
-          <label class="field">실제 플레이어<select id="humans">${options(numerals(Math.max(members.length, 2), 6), (draft ?? settings).humans)}</select></label>
+          <label class="field">실제 플레이어<select id="humans">${options(numerals(Math.max(members.length, 1), 6), (draft ?? settings).humans)}</select></label>
           <label class="field">NPC<select id="npc-count"></select></label>
+          <label class="field">카드 · 줄 선택 제한시간<select id="selection-seconds">${options(clockOptions.map(seconds => [seconds, seconds ? seconds+'초' : '시간제한 없음']), (draft ?? settings).selectionSeconds ?? 0)}</select></label>
+          <label class="field">재접속 유예시간<select id="reconnect-seconds">${options(leaseOptions.map(seconds => [seconds, seconds+'초']), (draft ?? settings).reconnectSeconds ?? 30)}</select></label>
         </div>
+        <label class="lease-option"><input id="replace-missing" type="checkbox" ${(draft ?? settings).replaceMissing ? 'checked' : ''}> 이탈 좌석 NPC 자동 대체</label>
         <div id="npc-settings"></div>
         <div class="actions"><button class="button secondary" type="submit">설정 저장</button></div>
       </form>` : ''}
@@ -134,9 +140,10 @@ function bindSettings(settings, members) {
   draft ??= structuredClone(settings);
   const changed = () => { if ($('start')) $('start').disabled = true; };
   const updateCounts = count => {
-    draft.npcs = Array.from({ length: Math.min(count, 6 - draft.humans) }, (_, i) =>
+    const minimum = draft.humans === 1 ? 1 : 0;
+    draft.npcs = Array.from({ length: Math.max(minimum, Math.min(count, 6 - draft.humans)) }, (_, i) =>
       draft.npcs[i] ?? { name: `NPC ${i + 1}`, level: 'normal' });
-    $('npc-count').innerHTML = options(numerals(0, 6 - draft.humans), draft.npcs.length);
+    $('npc-count').innerHTML = options(numerals(minimum, 6 - draft.humans), draft.npcs.length);
     renderNpcFields();
   };
   updateCounts(draft.npcs.length);
@@ -159,14 +166,46 @@ function bindSettings(settings, members) {
     if (level !== undefined) draft.npcs[Number(level)].level = event.target.value;
     changed();
   };
+  for (const [id, key] of [['selection-seconds','selectionSeconds'],['reconnect-seconds','reconnectSeconds'],['replace-missing','replaceMissing']]) {
+    $(id).onchange = ({target}) => {
+      draft ??= structuredClone(settings);
+      draft[key] = target.type === 'checkbox' ? target.checked : Number(target.value);
+      changed();
+    };
+  }
   $('room-settings').onsubmit = event => {
     event.preventDefault();
     command('settings', draft ?? settings);
   };
 }
 
+function maintainFinished(next) {
+  if (next.status !== 'finished' || !next.settings.replaceMissing || !next.matchId) {
+    clearTimeout(finishTimer);
+    finishTimer = undefined;
+    maintainedMatch = undefined;
+    return;
+  }
+  if (finishTimer && maintainedMatch === next.matchId) return;
+  clearTimeout(finishTimer);
+  const delay = maintainedMatch === next.matchId ? next.settings.reconnectSeconds * 500 : 100;
+  maintainedMatch = next.matchId;
+  finishTimer = setTimeout(async () => {
+    finishTimer = undefined;
+    if (room?.matchId !== next.matchId) return;
+    try {
+      const update = await backend.command('pulse',next.code,{ matchId:next.matchId });
+      if (room?.matchId === next.matchId) apply(update);
+    } catch { /* Retry maintenance while the result lobby stays open. */ }
+    finally {
+      if (room?.matchId === next.matchId) maintainFinished(room);
+    }
+  },delay);
+}
+
 function apply(next) {
   if (room && next.revision < room.revision) return;
+  maintainFinished(next);
   if (!room || next.revision !== room.revision) {
     const enteringGame = room?.status === 'waiting' && next.status === 'playing';
     room = next;
@@ -199,6 +238,7 @@ function command(action, payload = {}) {
     const next = await backend.command(action, room.code, payload);
     if (action === 'leave') {
       stop?.();
+      clearTimeout(finishTimer);
       room = null;
       draft = null;
       history.replaceState(null, '', `?game=${next.game}&mode=${mode}`);
