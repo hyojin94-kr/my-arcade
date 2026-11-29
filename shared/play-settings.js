@@ -1,4 +1,5 @@
 export const clockOptions = [0, 10, 15, 20, 30, 60];
+export const roundOptions = [1,2,3,5];
 export const leaseOptions = [15, 30, 60, 90];
 
 export function phaseKey(match) {
@@ -6,6 +7,7 @@ export function phaseKey(match) {
 }
 
 export function setClock(match, prior, seconds, now) {
+  if (match.phase === 'round-end') seconds = 30;
   if (!seconds || match.phase === 'end') {
     delete match.opensAt;
     delete match.deadline;

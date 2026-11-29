@@ -1,7 +1,8 @@
+import { watchMockReactions } from './reactions.js';
 import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
 import { cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
-import { createMatch, matchView, submitCard, submitRow } from '../games/6nimmt/rules.js';
+import { createMatch, matchView, submitCard, submitRow, markRoundReady } from '../games/6nimmt/rules.js';
 import { driveMatch } from '../games/6nimmt/match-events.js';
 import { setClock } from './play-settings.js';
 
@@ -129,7 +130,7 @@ export function createMockBackend() {
             ...room.members.map(entry => ({ id: entry.id, name: entry.name, level: 'human' })),
             ...room.settings.npcs.map((npc, index) => ({ ...npc, id: `npc-${index}` })),
           ];
-          room.match = createMatch(crypto.randomUUID(), players);
+          room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1 });
           const now = Date.now();
           setClock(room.match, null, room.settings.selectionSeconds, now);
           if (room.settings.replaceMissing) {
@@ -141,7 +142,8 @@ export function createMockBackend() {
         case 'pulse':
         case 'withdraw':
         case 'pick':
-        case 'take': {
+        case 'take':
+        case 'round-ready': {
           const { match } = room;
           if (match?.id !== payload.matchId) throw new Error('이미 끝났거나 다른 게임입니다.');
           const now = Date.now();
@@ -151,7 +153,7 @@ export function createMockBackend() {
             if (room.status === 'playing') driveMatch(match, now);
             setClock(match, prior, room.settings.selectionSeconds, now);
             if (match.phase === 'end') room.status = 'finished';
-            const progressed = prior.events.length !== match.events.length || prior.picks.some((pick, i) => pick !== match.picks[i]);
+            const progressed = prior.round !== match.round || prior.events.length !== match.events.length || prior.picks.some((pick, i) => pick !== match.picks[i]);
             if (changed || progressed) {
               room.revision++;
               room.updated = now;
@@ -160,14 +162,14 @@ export function createMockBackend() {
             return { ...roomView(room, profile.id), match: projectMatch(room, profile.id, now) };
           }
           if (room.status !== 'playing') throw new Error('이미 끝났거나 다른 게임입니다.');
-          if (match.opensAt > now) throw new Error('카드 연출이 끝날 때까지 기다려 주세요.');
           if (match.deadline != null && match.deadline <= now) {
             driveMatch(match, now);
             rejected = '제한시간이 종료되어 서버가 대신 선택했습니다.';
           } else {
             if (room.leases?.[profile.id] <= now) throw new Error('좌석에 다시 접속한 뒤 선택하세요.');
             if (action === 'pick') submitCard(match, profile.id, payload.round, payload.card);
-            else submitRow(match, profile.id, payload.round, payload.seq, payload.row);
+            else if (action === 'take') submitRow(match, profile.id, payload.round, payload.seq, payload.row);
+            else markRoundReady(match,profile.id,payload.round);
             if (room.leases) room.leases[profile.id] = now + room.settings.reconnectSeconds * 1000;
           }
           setClock(match, prior, room.settings.selectionSeconds, now);
@@ -197,6 +199,7 @@ export function createMockBackend() {
       if (!navigator.locks) throw new Error('Mock 체험에는 Web Locks를 지원하는 보안 환경(HTTPS 또는 localhost)이 필요합니다.');
       return navigator.locks.request(STORAGE, () => mutate(action, code, payload));
     },
+    reactions: watchMockReactions,
     watch(room, update, status) {
       const handler = event => {
         if (event.key === STORAGE) update();

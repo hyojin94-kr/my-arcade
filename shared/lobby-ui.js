@@ -1,14 +1,16 @@
+import { bindLayout } from './preferences.js';
 import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
 import { onlineConfigured } from './config.js';
 import { games, getGame } from './catalog.js';
 import { reconcile } from './realtime.js';
 import { ROOM_CODE } from './lobby-rules.js';
-import { clockOptions, leaseOptions } from './play-settings.js';
+import { clockOptions, leaseOptions, roundOptions } from './play-settings.js';
 import { LEVELS } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
 const $ = id => document.getElementById(id);
+bindLayout($('layout-mode'));
 const params = new URLSearchParams(location.search);
 const mode = readMode(params);
 const codeFromUrl = params.get('code')?.toUpperCase() ?? '';
@@ -101,6 +103,7 @@ function render() {
         <div class="settings-grid">
           <label class="field">실제 플레이어<select id="humans">${options(numerals(Math.max(members.length, 1), 6), (draft ?? settings).humans)}</select></label>
           <label class="field">NPC<select id="npc-count"></select></label>
+          <label class="field">경기 라운드 수<select id="round-count">${options(roundOptions.map(n => [n,n+'라운드']), (draft ?? settings).roundCount ?? 1)}</select></label>
           <label class="field">카드 · 줄 선택 제한시간<select id="selection-seconds">${options(clockOptions.map(seconds => [seconds, seconds ? seconds+'초' : '시간제한 없음']), (draft ?? settings).selectionSeconds ?? 0)}</select></label>
           <label class="field">재접속 유예시간<select id="reconnect-seconds">${options(leaseOptions.map(seconds => [seconds, seconds+'초']), (draft ?? settings).reconnectSeconds ?? 30)}</select></label>
         </div>
@@ -166,7 +169,7 @@ function bindSettings(settings, members) {
     if (level !== undefined) draft.npcs[Number(level)].level = event.target.value;
     changed();
   };
-  for (const [id, key] of [['selection-seconds','selectionSeconds'],['reconnect-seconds','reconnectSeconds'],['replace-missing','replaceMissing']]) {
+  for (const [id, key] of [['round-count','roundCount'],['selection-seconds','selectionSeconds'],['reconnect-seconds','reconnectSeconds'],['replace-missing','replaceMissing']]) {
     $(id).onchange = ({target}) => {
       draft ??= structuredClone(settings);
       draft[key] = target.type === 'checkbox' ? target.checked : Number(target.value);

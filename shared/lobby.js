@@ -1,3 +1,4 @@
+import { watchSupabaseReactions } from './reactions.js';
 import { onlineConfigured } from './config.js';
 import { getSupabase, rpc } from './supabase.js';
 import { anonymousProfile, setNickname } from './auth.js';
@@ -13,6 +14,7 @@ export async function lobbyBackend(mode) {
     snapshot: (code, includeMatch = false) => rpc(client, 'arcade_snapshot', { p_code: code, p_match: includeMatch }),
     command: (action, code, payload = {}) =>
       rpc(client, 'arcade_command', { p_action: action, p_code: code, p_payload: payload }),
+    reactions: (room, members, receive, status) => watchSupabaseReactions(client,room,members,receive,status),
     watch: (room, update, status) => watchSupabaseRoom(client, room.code, room.id, room.viewer, update, status),
   };
 }

@@ -1,0 +1,7 @@
+.tutorial-shell { max-width: 840px; padding-block: 22px 40px; }
+.tutorial-shell .game-title { margin-bottom: 0; }
+.tutorial-shell #lesson-feedback { color: var(--gold); }
+.tutorial-shell .lesson-nav { flex-wrap: wrap; }
+.tutorial-shell #lesson-act:empty, .tutorial-shell #lesson-hand:empty { display: none; }
+.tutorial-shell #lesson-board .row { grid-template-columns: 1.7rem repeat(5,minmax(0,60px)) 2.8rem; }
+.tutorial-shell #lesson-scores, .tutorial-shell #lesson-reveal { grid-template-columns: repeat(2,minmax(0,1fr)); }

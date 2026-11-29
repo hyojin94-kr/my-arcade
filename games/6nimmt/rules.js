@@ -1,5 +1,7 @@
 export const LEVELS = { easy: '쉬움', normal: '보통', hard: '어려움' };
 export const ROUND_COUNT = 10;
+export const dealNumber = turn => Math.floor((turn-1)/ROUND_COUNT)+1;
+export const turnNumber = turn => (turn-1)%ROUND_COUNT+1;
 export const bull = n => n === 55 ? 7 : n % 11 === 0 ? 5 : n % 10 === 0 ? 3 : n % 5 === 0 ? 2 : 1;
 export const rowScore = row => row.reduce((total, n) => total + bull(n), 0);
 const deck = () => Array.from({ length: 104 }, (_, i) => i + 1);
@@ -72,22 +74,46 @@ export function chooseNpcCard({ hand, level, rows, seen, opponentCount }, random
   return bestCard;
 }
 
-export function createMatch(id, players, { manual = false, random = Math.random } = {}) {
+export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1 } = {}) {
   if (players.length < 2 || players.length > 6) throw new Error('2~6명이 필요합니다.');
-  const cards = deck();
-  for (let i = cards.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [cards[i], cards[j]] = [cards[j], cards[i]];
-  }
   const match = {
-    id, players, manual, round: 1, phase: 'pick',
-    hands: players.map(() => cards.splice(0, ROUND_COUNT).sort((a, b) => a - b)),
-    rows: cards.splice(0, 4).map(card => [card]),
-    scores: players.map(() => 0), seen: [], events: [], reveal: [], picks: [], queue: [],
+    id, players, manual, totalRounds, round:1, scores:players.map(() => 0), events:[], deals:[],
   };
-  match.initialRows = match.rows.map(row => row.slice());
-  startRound(match, random);
+  deal(match,random);
+  match.initialRows = match.deals[0];
   return match;
+}
+
+function deal(match, random) {
+  const cards = deck();
+  for (let i=cards.length-1; i>0; i--) {
+    const j = Math.floor(random()*(i+1));
+    [cards[i],cards[j]] = [cards[j],cards[i]];
+  }
+  match.hands = match.players.map(() => cards.splice(0,ROUND_COUNT).sort((a,b)=>a-b));
+  match.rows = cards.splice(0,4).map(card=>[card]);
+  match.deals.push(match.rows.map(row=>row.slice()));
+  match.seen = [];
+  match.queue = [];
+  match.roundReady = [];
+  startRound(match,random);
+}
+
+export function startNextDeal(match, random = Math.random) {
+  if (match.phase !== 'round-end' || dealNumber(match.round) >= match.totalRounds) throw new Error('다음 라운드를 시작할 수 없습니다.');
+  match.round++;
+  deal(match,random);
+}
+
+export function roundReady(match) {
+  return match.players.every((player,seat) => player.level !== 'human' || match.substitutes?.[seat] || match.roundReady[seat]);
+}
+
+export function markRoundReady(match, id, turn, random = Math.random) {
+  const seat = match.players.findIndex(player => player.id === id && player.level === 'human');
+  if (match.phase !== 'round-end' || match.round !== turn || seat < 0 || match.substitutes?.[seat]) throw new Error('현재 라운드 결과에서 준비할 수 없습니다.');
+  match.roundReady[seat] = true;
+  if (roundReady(match)) startNextDeal(match,random);
 }
 
 function startRound(match, random) {
@@ -139,7 +165,10 @@ export function resolve(match, random = Math.random) {
     }
     recordPlacement(match, target < 0 ? cheapestRow(match.rows) : target);
   }
-  if (match.round === ROUND_COUNT) match.phase = 'end';
+  if (turnNumber(match.round) === ROUND_COUNT) {
+    match.phase = dealNumber(match.round) === (match.totalRounds ?? 1) ? 'end' : 'round-end';
+    match.roundReady = match.players.map(() => false);
+  }
   else if (match.manual) match.phase = 'next';
   else advanceRound(match, random);
 }
@@ -156,7 +185,7 @@ export function submitRow(match, id, round, seq, index, random = Math.random) {
 }
 
 export function advanceRound(match, random = Math.random) {
-  if (match.round >= ROUND_COUNT ||
+  if (turnNumber(match.round) === ROUND_COUNT ||
       (match.manual ? match.phase !== 'next' : match.phase !== 'reveal' || match.queue.length)) {
     throw new Error('아직 다음 라운드를 시작할 수 없습니다.');
   }
@@ -169,6 +198,7 @@ export function matchView(match, viewer) {
   const { id, players, round, phase, rows, scores, reveal, events, picks, hands, queue } = match;
   return {
     id, players, round, phase, rows, scores, reveal, events, initialRows: match.initialRows,
+    totalRounds:match.totalRounds ?? 1, deals:match.deals, roundReady:match.roundReady,
     picked: picks.map(value => value !== null),
     pending: phase === 'take' ? queue[0] : null,
     own: seat < 0 ? null : { seat, hand: hands[seat], pick: picks[seat] },

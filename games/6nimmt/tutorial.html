@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d16">
+  <title>젝스님트 튜토리얼 · MY ARCADE</title>
+  <link rel="stylesheet" href="../../shared/arcade.css">
+  <link rel="stylesheet" href="./game.css">
+  <link rel="stylesheet" href="./tutorial.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../../"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+      <nav aria-label="주 메뉴"><a href="./">게임 시작</a><a href="../../">게임 목록</a></nav>
+    </div>
+  </header>
+  <main class="shell tutorial-shell stack">
+    <header class="game-title"><div><p class="eyebrow">젝스님트 DELUXE</p><h1>튜토리얼</h1></div></header>
+    <section class="panel stack" aria-labelledby="lesson-title">
+      <p class="muted" id="lesson-progress"></p>
+      <h2 id="lesson-title"></h2>
+      <p id="lesson-copy"></p>
+      <p id="lesson-feedback" role="status"></p>
+      <div id="lesson-hand" class="hand"></div>
+      <div id="lesson-act"></div>
+    </section>
+    <section class="stack" id="lesson-table" aria-label="연습 테이블" hidden>
+      <div id="lesson-scores" class="scores"></div>
+      <div id="lesson-board" class="board"></div>
+      <div id="lesson-reveal" class="reveal" hidden></div>
+    </section>
+    <nav class="actions lesson-nav" aria-label="튜토리얼 단계">
+      <button class="button secondary" id="lesson-prev" type="button">이전</button>
+      <button class="button secondary" id="lesson-repeat" type="button">다시 시연</button>
+      <button class="button primary" id="lesson-next" type="button">다음</button>
+      <a class="button secondary" href="./">건너뛰기</a>
+    </nav>
+  </main>
+  <script type="module" src="./tutorial.js"></script>
+</body>
+</html>

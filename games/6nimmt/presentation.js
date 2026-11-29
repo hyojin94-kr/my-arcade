@@ -1,4 +1,4 @@
-import { bull, rowScore } from './rules.js';
+import { bull, dealNumber, rowScore } from './rules.js';
 import { effect } from './effects.js';
 import { escapeHtml } from '../../shared/dom.js';
 
@@ -33,8 +33,8 @@ async function animate(node, frames, timing, signal) {
 function seatStatus(view, seat) {
   if (view.substitutes?.[seat]) return ['NPC 대체', 'away'];
   if (view.players[seat].level !== 'human') return ['NPC', ''];
-  if (view.present && !view.present.includes(view.players[seat].id)) return ['연결 끊김', 'away'];
   if (view.phase === 'take' && view.pending.seat === seat) return ['줄 선택 중', ''];
+  if (view.phase === 'round-end') return view.roundReady?.[seat] ? ['✓ 준비 완료','ready'] : ['결과 확인 중',''];
   if (view.phase === 'pick') return view.picked[seat] ? ['✓ 선택 완료', 'ready'] : ['◷ 카드 선택 중', ''];
   return view.phase === 'placing' ? ['배치 중', ''] : ['', ''];
 }
@@ -45,21 +45,32 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function drawScores(view, showState = true) {
-    scores.innerHTML = view.players.map((player, seat) => {
+    const bubbles = new Map([...scores.querySelectorAll('.seat-reaction')].map(bubble=>[bubble.parentElement.dataset.seat,bubble]));
+    const plaques = view.players.map((player, seat) => {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
-      return `<div class="score" data-seat="${seat}" ${accent(seat)}>${escapeHtml(player.name)}
+      const connected = showState && view.present && player.level === 'human' ? view.present.includes(player.id) : null;
+      const indicator = connected == null ? '' :
+        `<span class="seat-online ${connected ? 'connected' : 'disconnected'}" role="img" aria-label="${connected ? '연결됨' : '연결 끊김'}" title="${connected ? '연결됨' : '연결 끊김'}"></span>`;
+      return `<div class="score" data-seat="${seat}" ${accent(seat)}>${indicator}${escapeHtml(player.name)}
         <b>${view.scores[seat]}점</b>${label ? `<small class="seat-state ${status}">${label}</small>` : ''}</div>`;
-    }).join('');
+    });
+    const split = Math.ceil(plaques.length/2);
+    scores.innerHTML = `<div class="score-rail rail-left">${plaques.slice(0,split).join('')}</div>
+      <div class="score-rail rail-right">${plaques.slice(split).join('')}</div>`;
+    for (const plaque of scores.querySelectorAll('.score[data-seat]')) {
+      const bubble = bubbles.get(plaque.dataset.seat);
+      if (bubble) plaque.append(bubble);
+    }
   }
 
   function drawBoard(view, count, { allowTake = false, fresh, emptyRow } = {}) {
-    const owners = new Map(view.events.slice(0, count).map(event => [event.card, event.seat]));
+    const owners = new Map(view.events.slice(0,count).filter(event=>dealNumber(event.round)===dealNumber(view.round)).map(event => [event.card, event.seat]));
     const viewer = view.viewerSeat ?? view.own?.seat;
     board.innerHTML = view.rows.map((row, index) => {
       const shown = index === emptyRow ? [] : row;
       const controls = allowTake ? `<button class="button take" type="button" data-action="take" data-row="${index}"
         aria-label="${index + 1}줄 가져가기, ${rowScore(row)}점">${rowScore(row)}점</button>` : '';
-      return `<div class="row" data-row-index="${index}"><span class="row-label">${index + 1}줄</span>
+      return `<div class="row ${shown.length === 5 ? 'row-risk' : ''}" data-row-index="${index}"><span class="row-label">${index + 1}줄<small>${rowScore(shown)}점</small></span>
         ${Array.from({ length: 5 }, (_, slot) => {
           const card = shown[slot];
           if (card === undefined) return `<div class="empty" data-slot="${slot}" aria-hidden="true">·</div>`;
@@ -75,13 +86,19 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     if (masked) remaining.sort((a,b) => a.seat - b.seat);
     reveal.hidden = !remaining.length;
     reveal.innerHTML = remaining.map(({ card, seat }) => `
-      <div class="revealed" data-seat="${seat}" ${accent(seat)}>
-        <span>${escapeHtml(view.players[seat].name)}</span>
+      <div class="revealed" data-seat="${seat}" ${seat === viewer ? 'data-own="true"' : ''} ${accent(seat)}>
+        <span>${escapeHtml(view.players[seat].name)}${seat === viewer ? ' <small class="own-tag">내 카드</small>' : ''}</span>
+        ${masked ? '' : orderBadge(view,seat)}
         <div class="card-turn ${masked && seat !== viewer ? 'face-down' : ''}">
           <div class="card card-front" ${cardStyle(card,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card)}</div>
           ${masked && seat !== viewer ? '<div class="card card-back" aria-hidden="true"></div>' : ''}
         </div>
       </div>`).join('');
+  }
+
+  function orderBadge(view,seat) {
+    const order = view.reveal.findIndex(entry=>entry.seat===seat)+1;
+    return `<small class="turn-order" aria-label="${order}번째 배치">${order}</small>`;
   }
 
   async function disclose(view, count, signal) {
@@ -109,6 +126,9 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       return animate(node,[{transform:`translate(${origin.left-end.left}px,${origin.top-end.top}px)`},{transform:'none'}],
         {duration:duration(780),easing:'cubic-bezier(.16,.7,.29,1)'},signal);
     }));
+    if (!signal.aborted) {
+      for (const node of reveal.children) node.insertAdjacentHTML('afterbegin',orderBadge(view,Number(node.dataset.seat)));
+    }
   }
 
   function frame(source, target) {

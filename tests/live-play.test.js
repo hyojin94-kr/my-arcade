@@ -12,6 +12,7 @@ function fixture() {
   const match = createMatch('live-fixture',players);
   match.rows = [[20],[30],[40],[51]];
   match.initialRows = structuredClone(match.rows);
+  match.deals[0] = match.initialRows;
   match.hands = [[1,2,3],[60,61,62]];
   return match;
 }
@@ -83,4 +84,43 @@ test('a full row records its five existing cards and the sixth card reason', () 
   assert.equal(penaltyHistory(view)[0].cause,'sixth');
   assert.equal(penaltyHistory(view)[0].total,6);
   assert.deepEqual(view.rows[0],[7]);
+});
+
+test('two and three round matches redeal and carry totals, readiness and shared ranks', async () => {
+  const { startNextDeal, markRoundReady, rankings } = await import('../games/6nimmt/rules.js');
+  const { roundSummary, awards } = await import('../games/6nimmt/standings.js');
+  for (const totalRounds of [2,3,5]) {
+    const match = createMatch('tournament',players,{totalRounds});
+    for (let turn=1; turn <= totalRounds*10; turn++) {
+      assert.equal(match.round,turn);
+      for (const id of ['a','b']) {
+        const seat = id === 'a' ? 0 : 1;
+        submitCard(match,id,turn,match.hands[seat][0]);
+      }
+      while (match.phase==='take') autoInput(match,match.queue[0].seat);
+      if (match.phase==='round-end') {
+        const scores = match.scores.slice();
+        const oldRows = match.deals.at(-1);
+        markRoundReady(match,'a',turn);
+        assert.equal(match.phase,'round-end');
+        assert.equal(match.roundReady[0],true);
+        if (turn===10) markRoundReady(match,'b',turn);
+        else startNextDeal(match);
+        assert.equal(match.deals.length,turn/10+1);
+        assert.notEqual(match.deals.at(-1),oldRows);
+        assert.deepEqual(match.scores,scores);
+        assert.deepEqual(match.hands.map(hand=>hand.length),[10,10]);
+        assert.equal(new Set([...match.hands.flat(),...match.rows.flat()]).size,24);
+      }
+    }
+    const view=matchView(match,'a');
+    assert.equal(view.phase,'end');
+    const summary=roundSummary(view,totalRounds);
+    for (const player of summary) {
+      const seat=player.id==='a'?0:1;
+      assert.equal(player.score,view.events.filter(event=>event.seat===seat).reduce((total,event)=>total+event.penalty,0));
+    }
+    assert.match(awards(view),/황소남작 시상식/);
+    assert.deepEqual(rankings(players,[7,7]).map(player=>player.rank),[1,1]);
+  }
 });

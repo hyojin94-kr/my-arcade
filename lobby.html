@@ -38,6 +38,12 @@
       </div>
     </section>
     <section class="panel stack" id="room" aria-label="게임방" hidden></section>
+    <details class="panel lobby-display">
+      <summary>화면 설정</summary>
+      <label class="field">화면 모드 <select id="layout-mode"></select></label>
+      <button class="button secondary" id="enter-fullscreen" type="button" hidden>전체화면 전환</button>
+      <p id="landscape-hint" class="muted" hidden>기기를 가로로 돌려 주세요.</p>
+    </details>
   </main>
   <script type="module" src="./shared/lobby-ui.js"></script>
 </body>

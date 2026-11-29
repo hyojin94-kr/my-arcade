@@ -82,6 +82,23 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await assert.rejects(db.exec('select state from public.arcade_matches'), /permission denied/);
     await assert.rejects(db.exec('select payload from public.arcade_turn_actions'), /permission denied/);
 
+    const reactionMatch = (await snapshot(code)).matchId;
+    const hostTopic = `arcade-reaction:${roomId}:${reactionMatch}:${host}`;
+    const guestTopic = `arcade-reaction:${roomId}:${reactionMatch}:${guest}`;
+    const topic = address=>db.query("select set_config('realtime.topic',$1,false)",[address]);
+    await topic(hostTopic);
+    await db.exec("insert into realtime.messages values ('broadcast')");
+    await topic(guestTopic);
+    await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+    await login(guest);
+    await topic(hostTopic);
+    assert.equal((await db.query("select extension from realtime.messages where extension='broadcast'")).rows.length,1);
+    await login(outsider);
+    await topic(hostTopic);
+    assert.equal((await db.query("select extension from realtime.messages where extension='broadcast'")).rows.length,0);
+    await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+    await login(host);
+
     let state = (await snapshot(code)).match;
     const matchId = state.id;
     assert.equal(state.players.length, 6);
@@ -186,8 +203,6 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(timedState.phase, 'take');
     assert.equal(timedState.pending.seat, 0);
     assert.ok(timedState.opensAt > timedState.serverNow);
-    await login(host);
-    await assert.rejects(command('take', timed, { matchId: timedId, round: 1, seq: 0, row: 3 }), /연출/);
     await expireClock();
     await login(guest);
     timedState = (await pulse()).match;
@@ -196,6 +211,20 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(timedState.events[0].penalty, 1);
     const revision = (await snapshot(timed)).revision;
     assert.equal((await pulse()).revision, revision);
+    const heartbeat = await command('pulse',timed,{matchId:timedId,revision});
+    assert.equal(heartbeat.revision,revision);
+    assert.equal(heartbeat.match.id,timedId);
+    assert.ok(!Object.hasOwn(heartbeat.match,'events'));
+
+    await login(host);
+    timedState = (await snapshot(timed)).match;
+    assert.equal(timedState.round,2);
+    assert.ok(timedState.opensAt > timedState.serverNow);
+    const earlyDeadline = timedState.deadline;
+    await command('pick',timed,{matchId:timedId,round:2,card:timedState.own.hand[0]});
+    timedState = (await snapshot(timed)).match;
+    assert.equal(timedState.picked[0],true);
+    assert.equal(timedState.deadline,earlyDeadline);
 
     await db.exec('reset role');
     await db.query('update arcade_private.nimmt_leases set expires_at=0 where match_id=$1 and user_id=$2',[timedId,host]);
@@ -223,10 +252,40 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await command('start', timed);
     assert.equal((await snapshot(timed)).match.players[1].level, 'normal');
 
+    await login(guest);
+    const tournament = (await command('create',null,{game:'6nimmt'})).code;
+    await assert.rejects(command('settings',tournament,{humans:1,npcs:[{name:'NPC',level:'easy'}],roundCount:4}));
+    await command('settings',tournament,{humans:1,npcs:Array.from({length:5},(_,index)=>({name:`NPC ${index+1}`,level:'easy'})),roundCount:2});
+    await command('ready',tournament,{ready:true});
+    await command('start',tournament);
+    let contest=(await snapshot(tournament)).match;
+    const tournamentId=contest.id;
+    for (let step=0; step<45 && contest.phase!=='end'; step++) {
+      const payload={matchId:tournamentId,round:contest.round};
+      if(contest.phase==='pick') {
+        await command('pick',tournament,{...payload,card:contest.own.hand[0]});
+      } else if(contest.phase==='take') {
+        await command('take',tournament,{...payload,seq:contest.events.length,row:0});
+      } else if(contest.phase==='round-end') {
+        assert.equal(contest.events.length,60);
+        const prior = contest.scores;
+        await command('round-ready',tournament,payload);
+        const redealt=(await snapshot(tournament)).match;
+        assert.equal(redealt.round,11);
+        assert.equal(redealt.own.hand.length,10);
+        assert.deepEqual(redealt.scores,prior);
+        assert.deepEqual(redealt.rows,redealt.deals[1]);
+      }
+      contest=(await snapshot(tournament)).match;
+    }
+    assert.equal(contest.phase,'end');
+    assert.equal(contest.events.length,120);
+    assert.equal(contest.totalRounds,2);
+
     await db.exec('reset role');
-    assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 2);
+    assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 3);
     await db.exec("update public.arcade_rooms set updated_at = now() - interval '25 hours'");
-    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 2);
+    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 3);
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
