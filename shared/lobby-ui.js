@@ -1,3 +1,4 @@
+import { bindLayout } from './preferences.js';
 import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
 import { onlineConfigured } from './config.js';
@@ -9,6 +10,7 @@ import { LEVELS } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
 const $ = id => document.getElementById(id);
+bindLayout($('layout-mode'));
 const params = new URLSearchParams(location.search);
 const mode = readMode(params);
 const codeFromUrl = params.get('code')?.toUpperCase() ?? '';

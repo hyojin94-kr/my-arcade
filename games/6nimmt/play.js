@@ -1,3 +1,4 @@
+import { bindLayout, bindPreference } from '../../shared/preferences.js';
 import {
   LEVELS, ROUND_COUNT, bull, createMatch, submitCard, submitRow,
   resolve, advanceRound, matchView, rankings,
@@ -20,6 +21,10 @@ const button = (label, action, extra = '') =>
   `<button class="button primary" type="button" data-action="${action}" ${extra}>${label}</button>`;
 const speed = () => Number($('speed').value);
 const dialog = $('replay-dialog');
+const tools = $('game-tools');
+$('open-tools').onclick = () => tools.showModal();
+bindPreference('speed','speed');
+bindPreference('sound','sound');
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
 const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
@@ -116,6 +121,7 @@ function startOffline() {
   offlineMatch = createMatch('local', players, { manual: true });
   $('setup').hidden = true;
   $('game').hidden = false;
+  $('reset').hidden = false;
   syncOffline();
 }
 
@@ -354,6 +360,7 @@ $('replay').onclick = async () => {
   const { signal } = replay = new AbortController();
   $('replay-title').textContent = `라운드 ${frame.round} 다시보기`;
   $('replay-status').textContent = '카드 공개 및 정렬';
+  if (tools.open) tools.close();
   dialog.showModal();
   replayPresenter.draw(frame,frame.start,{showState:false});
   await replayPresenter.disclose(frame,frame.start,signal);
@@ -466,7 +473,9 @@ $('reset').addEventListener('click', () => {
   if (confirm('새 게임을 설정할까요? 현재 게임은 종료됩니다.')) {
     resetDisplay();
     $('game').hidden = true;
+    $('reset').hidden = true;
     $('setup').hidden = false;
+    if (tools.open) tools.close();
   }
 });
 
@@ -521,4 +530,7 @@ window.addEventListener('online',() => {
   if (roomSettings?.replaceMissing) pulse();
   else schedulePulse();
 });
-window.addEventListener('orientationchange',() => { if (rendering) settle(); });
+bindLayout($('layout-mode'), () => {
+  if (rendering) settle();
+  if (dialog.open) dialog.close();
+});

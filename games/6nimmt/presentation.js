@@ -45,11 +45,14 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function drawScores(view, showState = true) {
-    scores.innerHTML = view.players.map((player, seat) => {
+    const plaques = view.players.map((player, seat) => {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
       return `<div class="score" data-seat="${seat}" ${accent(seat)}>${escapeHtml(player.name)}
         <b>${view.scores[seat]}점</b>${label ? `<small class="seat-state ${status}">${label}</small>` : ''}</div>`;
-    }).join('');
+    });
+    const split = Math.ceil(plaques.length/2);
+    scores.innerHTML = `<div class="score-rail rail-left">${plaques.slice(0,split).join('')}</div>
+      <div class="score-rail rail-right">${plaques.slice(split).join('')}</div>`;
   }
 
   function drawBoard(view, count, { allowTake = false, fresh, emptyRow } = {}) {
