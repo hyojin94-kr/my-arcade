@@ -46,6 +46,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function drawScores(view, showState = true) {
+    const bubbles = new Map([...scores.querySelectorAll('.seat-reaction')].map(bubble=>[bubble.parentElement.dataset.seat,bubble]));
     const plaques = view.players.map((player, seat) => {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
       return `<div class="score" data-seat="${seat}" ${accent(seat)}>${escapeHtml(player.name)}
@@ -54,6 +55,10 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const split = Math.ceil(plaques.length/2);
     scores.innerHTML = `<div class="score-rail rail-left">${plaques.slice(0,split).join('')}</div>
       <div class="score-rail rail-right">${plaques.slice(split).join('')}</div>`;
+    for (const plaque of scores.querySelectorAll('.score[data-seat]')) {
+      const bubble = bubbles.get(plaque.dataset.seat);
+      if (bubble) plaque.append(bubble);
+    }
   }
 
   function drawBoard(view, count, { allowTake = false, fresh, emptyRow } = {}) {

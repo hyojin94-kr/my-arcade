@@ -1,3 +1,4 @@
+import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/preferences.js';
@@ -27,6 +28,11 @@ const tools = $('game-tools');
 $('open-tools').onclick = () => tools.showModal();
 bindPreference('speed','speed');
 bindPreference('sound','sound');
+bindPreference('show-reactions','reactions');
+const gameReactions = bindGameReactions({
+  panel:$('reaction-panel'), buttons:$('reaction-buttons'), status:$('reaction-status'),
+  scores:$('scores'), enabled:$('show-reactions'),
+});
 bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); });
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
@@ -432,6 +438,7 @@ function apply(room) {
     location.replace($('lobby-link').href);
     return;
   }
+  gameReactions.update(backend,room);
   roomSettings = room.settings;
   if (room.match.serverNow != null && (!serverClock || room.match.serverNow >= serverClock.now)) {
     serverClock = { now:room.match.serverNow, observed:performance.now() };
@@ -548,7 +555,7 @@ if (local) {
       if (latest && !rendering) presenter.drawScores({ ...latest, present });
     });
     if (roomSettings?.replaceMissing) pulse();
-    window.addEventListener('pagehide', event => { if (!event.persisted) channelStop(); });
+    window.addEventListener('pagehide', event => { if (!event.persisted) { channelStop(); gameReactions.close(); } });
   } catch (error) {
     errorText(error.message);
   }

@@ -1,3 +1,4 @@
+import { watchMockReactions } from './reactions.js';
 import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
 import { cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
@@ -198,6 +199,7 @@ export function createMockBackend() {
       if (!navigator.locks) throw new Error('Mock 체험에는 Web Locks를 지원하는 보안 환경(HTTPS 또는 localhost)이 필요합니다.');
       return navigator.locks.request(STORAGE, () => mutate(action, code, payload));
     },
+    reactions: watchMockReactions,
     watch(room, update, status) {
       const handler = event => {
         if (event.key === STORAGE) update();

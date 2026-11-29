@@ -59,6 +59,10 @@
             <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
           </div>
           <div id="action" class="panel stack"></div>
+          <details id="reaction-panel" class="reaction-panel" hidden><summary>감정표현</summary>
+            <div class="reaction-buttons" id="reaction-buttons"></div>
+            <p id="reaction-status" class="muted" role="status"></p>
+          </details>
         </div>
       </div>
     </section>
@@ -81,6 +85,7 @@
       </label>
       <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
       <label class="sound"><input id="predict" type="checkbox" checked> 배치 예상</label>
+      <label class="sound"><input id="show-reactions" type="checkbox" checked> 감정표현 표시</label>
       <button class="button secondary" id="replay" type="button" disabled>마지막 턴 다시보기</button>
       <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
       <details id="penalty-panel" class="panel" hidden><summary>턴별 벌점 기록</summary><ol id="penalty-log"></ol></details>

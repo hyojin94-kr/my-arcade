@@ -82,6 +82,23 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await assert.rejects(db.exec('select state from public.arcade_matches'), /permission denied/);
     await assert.rejects(db.exec('select payload from public.arcade_turn_actions'), /permission denied/);
 
+    const reactionMatch = (await snapshot(code)).matchId;
+    const hostTopic = `arcade-reaction:${roomId}:${reactionMatch}:${host}`;
+    const guestTopic = `arcade-reaction:${roomId}:${reactionMatch}:${guest}`;
+    const topic = address=>db.query("select set_config('realtime.topic',$1,false)",[address]);
+    await topic(hostTopic);
+    await db.exec("insert into realtime.messages values ('broadcast')");
+    await topic(guestTopic);
+    await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+    await login(guest);
+    await topic(hostTopic);
+    assert.equal((await db.query("select extension from realtime.messages where extension='broadcast'")).rows.length,1);
+    await login(outsider);
+    await topic(hostTopic);
+    assert.equal((await db.query("select extension from realtime.messages where extension='broadcast'")).rows.length,0);
+    await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+    await login(host);
+
     let state = (await snapshot(code)).match;
     const matchId = state.id;
     assert.equal(state.players.length, 6);
