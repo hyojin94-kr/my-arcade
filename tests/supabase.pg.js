@@ -152,10 +152,81 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await command('start', code);
     assert.equal((await snapshot(code)).match.players.length, 6);
 
+    await login(host);
+    const timed = (await command('create', null, { game: '6nimmt' })).code;
+    await assert.rejects(command('settings', timed, { humans: 2, npcs: [], selectionSeconds: 1 }));
+    await command('settings', timed, { humans: 2, npcs: [], selectionSeconds: 10, replaceMissing: true, reconnectSeconds: 30 });
+    await command('ready', timed, { ready: true });
+    await login(guest);
+    await command('join', timed);
+    await command('ready', timed, { ready: true });
+    await login(host);
+    await command('start', timed);
+    const timedId = (await snapshot(timed)).matchId;
+    const pulse = () => command('pulse', timed, { matchId: timedId });
+    const expireClock = async () => {
+      await db.exec('reset role');
+      await db.query(`update public.arcade_matches set state = state || jsonb_build_object(
+        'opensAt', arcade_private.now_ms()-10001, 'deadline', arcade_private.now_ms()-1) where id = $1`, [timedId]);
+    };
     await db.exec('reset role');
-    assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 1);
+    await db.query(`select arcade_private.nimmt_store($1, arcade_private.nimmt_load($1) ||
+      '{"rows":[[20],[30],[40],[51]],"initialRows":[[20],[30],[40],[51]],"hands":[[1,2,3,4,5,6,7,8,9,10],[60,61,62,63,64,65,66,67,68,69]]}')`, [timedId]);
+    await login(host);
+    let timedState = (await snapshot(timed)).match;
+    assert.equal(timedState.deadline - timedState.opensAt, 10000);
+    await command('pick', timed, { matchId: timedId, round: 1, card: 1 });
+    await login(guest);
+    assert.deepEqual((await snapshot(timed)).match.reveal, []);
+    await expireClock();
+    await login(guest);
+    const late = await command('pick', timed, { matchId: timedId, round: 1, card: 65 });
+    assert.match(late.rejected, /종료/);
+    timedState = (await snapshot(timed)).match;
+    assert.equal(timedState.phase, 'take');
+    assert.equal(timedState.pending.seat, 0);
+    assert.ok(timedState.opensAt > timedState.serverNow);
+    await login(host);
+    await assert.rejects(command('take', timed, { matchId: timedId, round: 1, seq: 0, row: 3 }), /연출/);
+    await expireClock();
+    await login(guest);
+    timedState = (await pulse()).match;
+    assert.equal(timedState.events[0].cause, 'forced');
+    assert.deepEqual(timedState.events[0].taken, [51]);
+    assert.equal(timedState.events[0].penalty, 1);
+    const revision = (await snapshot(timed)).revision;
+    assert.equal((await pulse()).revision, revision);
+
+    await db.exec('reset role');
+    await db.query('update arcade_private.nimmt_leases set expires_at=0 where match_id=$1 and user_id=$2',[timedId,host]);
+    await login(guest);
+    let replacement = await pulse();
+    assert.equal(replacement.host, guest);
+    assert.deepEqual(replacement.match.substitutes, [true,false]);
+    await login(host);
+    assert.equal((await pulse()).match.substitutes[0], false);
+    await command('withdraw', timed, { matchId: timedId });
+    await login(guest);
+    for (let i=0; i<30 && replacement.match.phase !== 'end'; i++) {
+      await expireClock();
+      await login(guest);
+      replacement = await pulse();
+    }
+    assert.equal(replacement.match.phase, 'end');
+    assert.equal(replacement.match.events.length, 20);
+    assert.equal(replacement.match.players[0].id, host);
+    await command('rematch', timed);
+    const rematch = await snapshot(timed);
+    assert.equal(rematch.settings.humans, 1);
+    assert.equal(rematch.settings.npcs.length, 1);
+    await command('ready', timed, { ready: true });
+    await command('start', timed);
+    assert.equal((await snapshot(timed)).match.players[1].level, 'normal');
+
+    await db.exec('reset role');
+    assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 2);
     await db.exec("update public.arcade_rooms set updated_at = now() - interval '25 hours'");
-    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 1);
+    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 2);
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
