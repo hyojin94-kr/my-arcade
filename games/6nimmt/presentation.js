@@ -33,7 +33,6 @@ async function animate(node, frames, timing, signal) {
 function seatStatus(view, seat) {
   if (view.substitutes?.[seat]) return ['NPC 대체', 'away'];
   if (view.players[seat].level !== 'human') return ['NPC', ''];
-  if (view.present && !view.present.includes(view.players[seat].id)) return ['연결 끊김', 'away'];
   if (view.phase === 'take' && view.pending.seat === seat) return ['줄 선택 중', ''];
   if (view.phase === 'round-end') return view.roundReady?.[seat] ? ['✓ 준비 완료','ready'] : ['결과 확인 중',''];
   if (view.phase === 'pick') return view.picked[seat] ? ['✓ 선택 완료', 'ready'] : ['◷ 카드 선택 중', ''];
@@ -49,7 +48,10 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const bubbles = new Map([...scores.querySelectorAll('.seat-reaction')].map(bubble=>[bubble.parentElement.dataset.seat,bubble]));
     const plaques = view.players.map((player, seat) => {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
-      return `<div class="score" data-seat="${seat}" ${accent(seat)}>${escapeHtml(player.name)}
+      const connected = showState && view.present && player.level === 'human' ? view.present.includes(player.id) : null;
+      const indicator = connected == null ? '' :
+        `<span class="seat-online ${connected ? 'connected' : 'disconnected'}" role="img" aria-label="${connected ? '연결됨' : '연결 끊김'}" title="${connected ? '연결됨' : '연결 끊김'}"></span>`;
+      return `<div class="score" data-seat="${seat}" ${accent(seat)}>${indicator}${escapeHtml(player.name)}
         <b>${view.scores[seat]}점</b>${label ? `<small class="seat-state ${status}">${label}</small>` : ''}</div>`;
     });
     const split = Math.ceil(plaques.length/2);

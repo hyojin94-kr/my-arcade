@@ -37,6 +37,7 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     matchId = undefined;
     ready = false;
     pausedUntil = 0;
+    scores.querySelectorAll('.seat-reaction').forEach(bubble=>bubble.remove());
     clearTimeout(timer);
     applyAvailability();
   }

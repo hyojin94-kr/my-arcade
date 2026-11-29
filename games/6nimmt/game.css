@@ -499,3 +499,5 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 [data-layout="landscape"] .reaction-buttons .button { min-width: 36px; min-height: 34px; font-size: 1.07rem; }
 [data-layout="landscape"] .seat-reaction { font-size: 1.1rem; bottom: 60%; }
 @media (prefers-reduced-motion: reduce) { .seat-reaction { animation: none !important; } }
+.seat-online { display: inline-block; width: .47em; height: .47em; margin-inline-end: .32em; border-radius: 50%; vertical-align: .1em; background: #d58c75; }
+.seat-online.connected { background: #a8d89b; }

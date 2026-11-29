@@ -1,3 +1,4 @@
+import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
@@ -328,13 +329,13 @@ function paintActions(view) {
     case 'round-end': {
       const ready = !local && view.roundReady?.[own?.seat];
       content = `<h3>라운드 ${dealNumber(view.round)} 종료</h3>
-        ${button(ready ? '준비 완료' : '다음 라운드 시작','round-ready',ready ? 'disabled' : '')}
+        ${button(ready ? '준비 완료' : '다음 라운드 시작','round-ready',(ready || view.substitutes?.[own?.seat]) ? 'disabled' : '')}
         ${scoreTable(view,dealNumber(view.round))}`;
       break;
     }
     case 'end':
       content = awards(view) + `<div class="actions">
-        ${local ? button('한 판 더','again') : '<a class="button primary" id="results-lobby">대기실에서 재대결</a>'}
+        ${local ? button('한 판 더','again') + '<a class="button secondary" href="../../lobby.html?game=6nimmt">대기실</a>' : '<a class="button primary" id="results-lobby">대기실에서 재대결</a>'}
         <a class="button secondary" href="../../">포털로 돌아가기</a>
         </div>`;
       break;
@@ -392,7 +393,11 @@ async function accept(view) {
   const ended = displayed.phase !== 'end' && latest.phase === 'end';
   displayed = latest;
   paint(latest);
-  if (ended) audio.play('win');
+  if (ended) {
+    audio.play('win');
+    const winners = $('action').querySelector('.place-1');
+    if (winners) effect(winners,{penalty:0},true);
+  }
 }
 
 function settle() {
