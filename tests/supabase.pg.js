@@ -437,6 +437,19 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(expired.rows.length,2);
     assert.deepEqual(await bulk('cleanup',[hiddenRoom.id,publicRoom.id],'CLEANUP'),{succeeded:2,failed:0});
     assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
+    await db.exec('reset role');
+    const hardClock=await json(`select arcade_private.nimmt_clock(
+      '{"round":2,"phase":"pick","events":[{}]}','{"round":1,"phase":"pick","events":[]}',
+      '{"clockMode":"hardcore","selectionSeconds":10}',125000) as result`,[]);
+    assert.equal(hardClock.opensAt,125000);
+    assert.equal(hardClock.deadline-hardClock.opensAt,10000);
+    const hardSettings=await json(`select arcade_private.clean_settings(
+      '{"humans":2,"npcs":[],"clockMode":"hardcore","selectionSeconds":60}') as result`,[]);
+    assert.equal(hardSettings.selectionSeconds,10);
+    assert.equal(hardSettings.clockMode,'hardcore');
+    const normalSettings=await json(`select arcade_private.clean_settings(
+      '{"humans":2,"npcs":[],"clockMode":"normal","selectionSeconds":60}') as result`,[]);
+    assert.equal(normalSettings.selectionSeconds,0);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();

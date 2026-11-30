@@ -718,3 +718,12 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .seat-reaction { animation: none !important; } }
 .seat-online { display: inline-block; width: .47em; height: .47em; margin-inline-end: .32em; border-radius: 50%; vertical-align: .1em; background: #d58c75; }
 .seat-online.connected { background: #a8d89b; }
+
+/* The previous reveal remains an animation anchor while the timed hand stays interactive. */
+#game.motion-input .play-content { position:relative; }
+#game.motion-input #reveal {
+  position:absolute;
+  inset:0 0 auto;
+  visibility:hidden;
+  pointer-events:none;
+}

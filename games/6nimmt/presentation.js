@@ -5,6 +5,7 @@ import { escapeHtml } from '../../shared/dom.js';
 const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 export const accent = seat => colors[seat] ? `style="--accent:${colors[seat]}"` : '';
 export const cardBody = number => `<b>${number}</b><span>🐂 ${bull(number)}</span>`;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cardStyle = (card, seat, viewer) => `data-penalty="${bull(card)}" ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
 
 function delay(ms, signal) {
@@ -22,6 +23,7 @@ function delay(ms, signal) {
 
 async function animate(node, frames, timing, signal) {
   if (signal.aborted || !node) return;
+  if (reducedMotion()) return delay(timing.duration,signal);
   const animation = node.animate(frames, timing);
   const stop = () => animation.cancel();
   signal.addEventListener('abort', stop, { once: true });
@@ -44,7 +46,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   let plaques;
 
   function duration(ms) {
-    return Math.round(ms * (matchMedia('(prefers-reduced-motion: reduce)').matches ? .035 : speed() / 1500));
+    return Math.round(ms * speed() / 1500);
   }
 
   function drawScores(view, showState = true) {
@@ -155,7 +157,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function frame(source, target) {
-    if (!source || !target || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!source || !target || reducedMotion()) return;
     if (layer === document.body && document.documentElement.dataset.layout === 'landscape') return;
     const a = source.getBoundingClientRect();
     const b = target.getBoundingClientRect();
@@ -169,7 +171,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   }
 
   function fly(source, target, ms, signal, shrink = 1) {
-    if (!source || !target || signal.aborted || matchMedia('(prefers-reduced-motion: reduce)').matches) return delay(ms,signal);
+    if (!source || !target || signal.aborted || reducedMotion()) return delay(ms,signal);
     const card = source.cloneNode(true);
     const box = source.getBoundingClientRect();
     card.classList.remove('card-front','fresh');

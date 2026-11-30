@@ -142,7 +142,7 @@ export function createMockBackend() {
           ];
           room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1 });
           const now = Date.now();
-          setClock(room.match, null, room.settings.selectionSeconds, now);
+          setClock(room.match, null, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (room.settings.replaceMissing) {
             room.leases = Object.fromEntries(room.members.map(entry => [entry.id, now + room.settings.reconnectSeconds * 1000]));
           }
@@ -161,7 +161,7 @@ export function createMockBackend() {
           if (action === 'pulse' || action === 'withdraw') {
             const changed = room.leases && maintainSeats(room, profile.id, action, now);
             if (room.status === 'playing') driveMatch(match, now);
-            setClock(match, prior, room.settings.selectionSeconds, now);
+            setClock(match, prior, room.settings.selectionSeconds, now, room.settings.clockMode);
             if (match.phase === 'end') room.status = 'finished';
             const progressed = prior.round !== match.round || prior.events.length !== match.events.length || prior.picks.some((pick, i) => pick !== match.picks[i]);
             if (changed || progressed) {
@@ -182,7 +182,7 @@ export function createMockBackend() {
             else markRoundReady(match,profile.id,payload.round);
             if (room.leases) room.leases[profile.id] = now + room.settings.reconnectSeconds * 1000;
           }
-          setClock(match, prior, room.settings.selectionSeconds, now);
+          setClock(match, prior, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (match.phase === 'end') room.status = 'finished';
           break;
         }
