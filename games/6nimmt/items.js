@@ -125,24 +125,25 @@ export function placementScore(match,seat,row,base) {
 }
 
 // This policy receives only allowed fields. Item execution verifies the chosen target separately.
-export function chooseNpcItem({inventory,level,hand,rows,times,scores,seat,turn,timed,draw,picked=[]}) {
+export function chooseNpcItem({inventory,level,hand,rows,capacity=5,scores,seat,turn,timed,draw,picked=[]}) {
   const other=scores.map((score,index)=>({score,index})).filter(entry=>entry.index!==seat).sort((a,b)=>a.score-b.score)[0]?.index;
   if (other==null || !inventory?.length) return null;
   const pending=picked.findIndex((value,index)=>value && index!==seat);
   const usable=inventory.filter(key=>key!=='change' && (key!=='foresight' || pending>=0) && (turn%10!==0 || !nextTurnItems.includes(key)));
   if (!usable.length) return null;
   const rank=Number(level.at(-1));
-  const worth={shield:rows.some(row=>row.length>=4)?10:5,mind:5,foresight:6,blackout:timed?4:2,
-    steal:timed?6:0,trap:rows.some(row=>row.length>=4)?8:3,seal:3,swap:hand[0]<8?8:2,gamble:rows[0]?.[0]<hand.at(-1)?7:1};
+  const threats=rows.some(row=>row.length>=capacity-1);
+  const worth={shield:threats?10:5,mind:5,foresight:6,blackout:timed?4:2,
+    steal:timed?6:0,trap:threats?8:3,seal:3,swap:hand[0]<8?8:2,gamble:rows[0]?.[0]<hand.at(-1)?7:1};
   if (rank>=4 && turn%10<9) {
     const deficit=scores[seat]-Math.min(...scores);
     worth.seal+=deficit>10?3:0;
-    worth.blackout+=rank===5 && rows.some(row=>row.length>=4)?3:0;
-    if (rank===5 && rows.every(row=>row.length<3)) worth.trap-=2;
+    worth.blackout+=rank===5 && threats?3:0;
+    if (rank===5 && !threats) worth.trap-=2;
   }
   if (rank>=3 && turn%10<5 && usable.every(key=>worth[key]<(rank===5?6:5))) return null;
   if (rank===2 && draw()>.63) return null;
   const key=rank===1 ? sample(usable,draw) : usable.slice().sort((a,b)=>worth[b]-worth[a])[0];
   const row=rows.reduce((best,row,index)=>row.length>rows[best].length?index:best,0);
-  return {key,turn,target:key==='foresight'?pending:other,row,card:hand[0],times};
+  return {key,turn,target:key==='foresight'?pending:other,row,card:hand[0]};
 }

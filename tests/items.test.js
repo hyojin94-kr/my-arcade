@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyItem, blackoutAt, itemPool, pickDeadline, placementScore, startItemTurn } from '../games/6nimmt/items.js';
+import { applyItem, blackoutAt, chooseNpcItem, itemPool, pickDeadline, placementScore, startItemTurn } from '../games/6nimmt/items.js';
 import { createMatch, matchView, npcView, submitCard } from '../games/6nimmt/rules.js';
 
 const players=['a','b','c','d'].map(id=>({id,level:'human'}));
@@ -10,6 +10,13 @@ const use=(match,chair,key,payload={})=>{
   if (!match.itemState.hands[chair].includes(key)) match.itemState.hands[chair].push(key);
   return applyItem(match,chair,{key,turn:match.round,...payload},()=>0,match.opensAt ?? Date.now());
 };
+
+test('NPC item priority uses the actual row capacity',()=>{
+  const seat={inventory:['shield','foresight'],level:'lv5',hand:[12,25],rows:[[3,7,9,10],[18]],
+    scores:[0,0],seat:0,turn:2,timed:false,draw:()=>0,picked:[false,true]};
+  assert.equal(chooseNpcItem({...seat,capacity:5}).key,'shield');
+  assert.equal(chooseNpcItem({...seat,capacity:7}).key,'foresight');
+});
 
 test('initial pool is distinct, untimed excludes steal, fifth turn grants once via turn initialization',()=>{
   const match=newMatch();

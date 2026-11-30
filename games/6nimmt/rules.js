@@ -90,7 +90,7 @@ export function useNpcItem(match,seat,level,random=Math.random) {
   if (!state) return;
   const view=npcView(match,seat,level);
   const request=chooseNpcItem({inventory:state.hands[seat],level:npcLevel(level),hand:view.hand,
-    rows:view.rows,scores:match.scores,seat,turn:match.round,timed:match.timed,draw:random,picked:match.picks.map(value=>value!=null)});
+    rows:view.rows,capacity:view.capacity,scores:match.scores,seat,turn:match.round,timed:match.timed,draw:random,picked:match.picks.map(value=>value!=null)});
   if (!request) return;
   try { applyItem(match,seat,request,random); } catch { /* A missing target or a seal leaves the item available. */ }
 }
