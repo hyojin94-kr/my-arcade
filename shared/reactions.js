@@ -21,7 +21,7 @@ export function gateReactions(members,receive,now=()=>performance.now()) {
   };
 }
 
-export function watchSupabaseReactions(client,{id,matchId,viewer},members,receive,status) {
+export function watchSupabaseReactions(client,{id,matchId,viewer},members,receive,status,observe=()=>{}) {
   const accept = gateReactions(members,receive);
   let active = true;
   let sender;
@@ -29,7 +29,7 @@ export function watchSupabaseReactions(client,{id,matchId,viewer},members,receiv
   let sentAt = -Infinity;
   const channels = members.map(author=>{
     const channel = client.channel(reactionTopic(id,matchId,author),{config:{private:true,broadcast:{ack:true}}})
-      .on('broadcast',{event:'emoji'},message=>{ if (active) accept(author,message.payload?.key); })
+      .on('broadcast',{event:'emoji'},message=>{ if (active) { observe('receive',message.payload); accept(author,message.payload?.key); } })
       .subscribe(state=>{
         if (!active || author!==viewer) return;
         ready = state==='SUBSCRIBED';
@@ -43,7 +43,9 @@ export function watchSupabaseReactions(client,{id,matchId,viewer},members,receiv
       const now = performance.now();
       if (!active || !ready || !sender || !Object.hasOwn(emojis,key) || now-sentAt < reactionCooldown) return false;
       sentAt = now;
-      const sent = await sender.send({type:'broadcast',event:'emoji',payload:{key}});
+      const message = {type:'broadcast',event:'emoji',payload:{key}};
+      observe('send',message.payload);
+      const sent = await sender.send(message);
       if (active && sent==='ok') accept(viewer,key);
       return sent==='ok';
     },
