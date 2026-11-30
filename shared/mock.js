@@ -1,3 +1,4 @@
+import { applyItem, pickDeadline } from '../games/6nimmt/items.js';
 import { watchMockReactions } from './reactions.js';
 import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
@@ -25,6 +26,8 @@ function projectMatch(room, viewer, now = Date.now()) {
   });
   return {
     ...matchView(match, viewer), opensAt: match.opensAt, deadline: match.deadline,
+    nextInputDeadline:match.phase==='pick' && match.deadline!=null ? Math.min(match.deadline,...match.picks.flatMap((pick,seat)=>
+        pick==null && pickDeadline(match,seat)!=null ? [pickDeadline(match,seat)] : [])) : null,
     serverNow: now, substitutes: match.substitutes, ownLease: leases[viewer] ?? null,
     nextLease: pendingLeases.length ? Math.min(...pendingLeases) : null,
   };
@@ -140,7 +143,7 @@ export function createMockBackend() {
             ...room.members.map(entry => ({ id: entry.id, name: entry.name, level: 'human' })),
             ...room.settings.npcs.map((npc, index) => ({ ...npc, id: `npc-${index}` })),
           ];
-          room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1,rules:room.settings.rules });
+          room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1,rules:room.settings.rules,timed:Boolean(room.settings.selectionSeconds) });
           const now = Date.now();
           setClock(room.match, null, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (room.settings.replaceMissing) {
@@ -149,6 +152,7 @@ export function createMockBackend() {
           room.status = 'playing';
           break;
         }
+        case 'item':
         case 'pulse':
         case 'withdraw':
         case 'pick':
@@ -172,12 +176,15 @@ export function createMockBackend() {
             return { ...roomView(room, profile.id), match: projectMatch(room, profile.id, now) };
           }
           if (room.status !== 'playing') throw new Error('이미 끝났거나 다른 게임입니다.');
-          if (match.deadline != null && match.deadline <= now) {
+          const actor=match.players.findIndex(player=>player.id===profile.id);
+          const deadline=pickDeadline(match,actor);
+          if (deadline!=null && deadline<=now) {
             driveMatch(match, now);
             rejected = '제한시간이 종료되어 서버가 대신 선택했습니다.';
           } else {
             if (room.leases?.[profile.id] <= now) throw new Error('좌석에 다시 접속한 뒤 선택하세요.');
-            if (action === 'pick') submitCard(match, profile.id, payload.round, payload.card);
+            if (action==='item') applyItem(match,actor,{...payload,turn:payload.round},Math.random,now);
+            else if (action === 'pick') submitCard(match, profile.id, payload.round, payload.card);
             else if (action === 'take') submitRow(match, profile.id, payload.round, payload.seq, payload.row);
             else markRoundReady(match,profile.id,payload.round);
             if (room.leases) room.leases[profile.id] = now + room.settings.reconnectSeconds * 1000;

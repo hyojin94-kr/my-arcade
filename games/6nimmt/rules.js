@@ -1,5 +1,6 @@
 import { cheapestRow, deck, placeCard, targetRow } from './table.js';
-import { chooseNpcCard } from './npc.js';
+import { chooseNpcCard,npcLevel } from './npc.js';
+import { activeEffects, applyItem, blackoutAt, chooseNpcItem, dealItems, pickDeadline, placementScore, startItemTurn } from './items.js';
 import { normalizeRules, visibleCardPoints } from './variants.js';
 
 export { bull, rowScore, targetRow, cheapestRow, placeCard } from './table.js';
@@ -8,13 +9,13 @@ export { LEVELS, npcLevel, chooseNpcCard } from './npc.js';
 export const ROUND_COUNT = 10;
 export const dealNumber = turn => Math.floor((turn-1)/ROUND_COUNT)+1;
 export const turnNumber = turn => (turn-1)%ROUND_COUNT+1;
-export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1, rules } = {}) {
+export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1, rules, timed = false } = {}) {
   if (players.length < 2 || players.length > 6) throw new Error('2~6명이 필요합니다.');
   const match = {
     id, players, manual, totalRounds, round:1, scores:players.map(() => 0), events:[], deals:[],
   };
-  const variant=normalizeRules(rules);
-  if (variant) Object.assign(match,{rules:variant,dealPenalties:[]});
+  const variant=normalizeRules(rules,timed);
+  if (variant) Object.assign(match,{rules:variant,dealPenalties:[],timed});
   deal(match,random);
   match.initialRows = match.deals[0];
   return match;
@@ -36,6 +37,7 @@ function deal(match, random) {
   match.seen = [];
   match.queue = [];
   match.roundReady = [];
+  dealItems(match,random);
   startRound(match,random);
 }
 
@@ -59,15 +61,57 @@ export function markRoundReady(match, id, turn, random = Math.random) {
 function startRound(match, random) {
   match.phase = 'pick';
   match.reveal = [];
-  match.picks = match.players.map((player,seat)=>player.level==='human' ? null : chooseNpcCard(npcView(match,seat,player.level),random));
+  match.picks=match.players.map(()=>null);
+  if (match.itemState) {
+    delete match.deadline;
+    delete match.opensAt;
+    startItemTurn(match,random);
+  }
+  for (const [seat,player] of match.players.entries()) {
+    if (player.level==='human') continue;
+    useNpcItem(match,seat,player.level,random);
+    match.picks[seat]=chooseNpcCard(npcView(match,seat,player.level),random);
+  }
 }
 
-export function npcView(match,seat,level) {
+export function npcView(match,seat,level,now=Date.now()) {
   const {hands,rows,seen,players,scores,round,rules,penalties}=match;
   const hand=hands[seat];
-  return {hand,level,rows,seen,opponentCount:players.length-1,scores,seat,turn:turnNumber(round),capacity:rules?.capacity,
-    penalties:visibleCardPoints(penalties,[...hand,...rows.flat(),...seen]),
+  const blind=now>=(blackoutAt(match,seat) ?? Infinity);
+  const insight=match.itemState?.insights[seat]?.cards ?? [];
+  return {hand,level,rows:blind?[]:rows,seen:blind?[]:seen,opponentCount:players.length-1,scores,seat,turn:turnNumber(round),
+    capacity:rules?.capacity,knownOpponents:insight.map(entry=>entry.card),
+    penalties:visibleCardPoints(penalties,[...hand,...(blind?[]:[...rows.flat(),...seen]),...insight.map(entry=>entry.card)]),
     fallback:rules?.penaltyMax ? (1+rules.penaltyMax)/2 : undefined};
+}
+
+export function useNpcItem(match,seat,level,random=Math.random) {
+  const state=match.itemState;
+  if (!state) return;
+  const view=npcView(match,seat,level);
+  const request=chooseNpcItem({inventory:state.hands[seat],level:npcLevel(level),hand:view.hand,
+    rows:view.rows,scores:match.scores,seat,turn:match.round,timed:match.timed,draw:random,picked:match.picks.map(value=>value!=null)});
+  if (!request) return;
+  try { applyItem(match,seat,request,random); } catch { /* A missing target or a seal leaves the item available. */ }
+}
+
+export function useNpcChange(match,seat,level,random=Math.random,now=Date.now()) {
+  const own=match.picks[seat];
+  if (own==null || !match.itemState?.hands[seat].includes('change') || !match.picks.includes(null)
+      || now>=(blackoutAt(match,seat) ?? Infinity)) return;
+  const traps=new Set(activeEffects(match).filter(effect=>effect.key==='trap').map(effect=>effect.row));
+  const capacity=match.rules.capacity;
+  const from=targetRow(match.rows,own);
+  const wild=npcLevel(level)==='lv1' && random()<.15;
+  if (!wild && !traps.has(from)) return;
+  const possible=match.hands[seat].filter(card=>{
+    const to=targetRow(match.rows,card);
+    return card!==own && (wild || to>=0 && match.rows[to].length<capacity && !traps.has(to));
+  });
+  if (!possible.length) return;
+  try {
+    applyItem(match,seat,{key:'change',turn:match.round,card:possible[Math.floor(random()*possible.length)]},random,now);
+  } catch { /* The seat may have used another item or reached its deadline. */ }
 }
 
 export function submitCard(match, id, round, card, random = Math.random) {
@@ -75,7 +119,12 @@ export function submitCard(match, id, round, card, random = Math.random) {
   if (match.phase !== 'pick' || match.round !== round || seat < 0 || match.picks[seat] !== null ||
       !match.hands[seat].includes(card)) throw new Error('선택할 수 없는 카드이거나 이미 확정한 턴입니다.');
   match.picks[seat] = card;
-  if (match.picks.some(n => n === null)) return;
+  if (match.picks.includes(null)) {
+    if (match.itemState) for (const [chair,player] of match.players.entries()) {
+      if (player.level!=='human' || match.substitutes?.[chair]) useNpcChange(match,chair,player.level,random);
+    }
+    return;
+  }
 
   match.hands = match.hands.map((hand, i) => hand.filter(n => n !== match.picks[i]));
   match.reveal = match.picks.map((card, seat) => ({ card,seat,...(match.penalties ? {points:match.penalties[card]} : {}) })).sort((a, b) => a.card - b.card);
@@ -90,11 +139,14 @@ function recordPlacement(match, index) {
   const prior = match.rows[index].slice();
   const forced = targetRow(match.rows, card) < 0;
   const capacity=match.rules?.capacity ?? 5;
-  const penalty=placeCard(match.rows,card,index,capacity,match.penalties);
-  match.scores[seat] += penalty;
+  const base=placeCard(match.rows,card,index,capacity,match.penalties);
+  const modifiers=placementScore(match,seat,index,base);
+  const {penalty}=modifiers;
+  match.scores[seat]+=penalty;
   match.events.push({
     seq: match.events.length + 1, round: match.round, card, seat, row: index, penalty,
-    taken: penalty ? prior : null, cause: forced ? 'forced' : penalty ? (capacity===5 ? 'sixth' : 'overflow') : null,
+    taken:base ? prior : null,cause:forced ? 'forced' : base ? (capacity===5 ? 'sixth' : 'overflow') : null,
+    ...(match.itemState ? {base,modifiers} : {}),
     rows: match.rows.map(row => row.slice()), scores: match.scores.slice(), reveal: match.reveal,
   });
 }
@@ -150,7 +202,14 @@ export function matchView(match, viewer) {
     } : {}),
     picked: picks.map(value => value !== null),
     pending: phase === 'take' ? queue[0] : null,
-    own: seat < 0 ? null : { seat, hand: hands[seat], pick: picks[seat] },
+    ...(match.itemState ? {
+      itemEvents:match.itemEvents,effects:activeEffects(match),blackoutAt:blackoutAt(match,seat),
+      ownDeadline:seat<0?null:pickDeadline(match,seat),
+    } : {}),
+    own: seat < 0 ? null : { seat, hand:hands[seat],pick:picks[seat],...(match.itemState ? {
+      items:match.itemState.hands[seat],itemsUsed:match.itemState.used[seat],
+      itemUsedThisTurn:match.itemState.last[seat]===round,insight:match.itemState.insights[seat],
+    } : {}) },
   };
 }
 

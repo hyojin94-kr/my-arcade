@@ -233,7 +233,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     if (signal.aborted) return;
     const pop = document.createElement('strong');
     pop.className = 'score-gain';
-    pop.textContent = `+${event.penalty}점`;
+    pop.textContent=`${event.penalty>0?'+':''}${event.penalty}점`;
     score.querySelector('.score-gain')?.remove();
     score.append(pop);
     setTimeout(()=>pop.remove(),650);
@@ -265,7 +265,8 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const row = board.children[event.row];
     const source = reveal.querySelector(`[data-seat="${event.seat}"] .card-front`);
     const score = scores.querySelector(`[data-seat="${event.seat}"]`);
-    const index = event.penalty ? 0 : view.rows[event.row].length;
+    const taken=event.taken?.length || event.taken===undefined && event.penalty>0;
+    const index=taken ? 0 : view.rows[event.row].length;
     const destination = () => board.children[event.row]?.querySelector(`[data-slot="${index}"]`);
     frame(source,destination());
     source?.closest('.revealed')?.classList.add('active');
@@ -273,7 +274,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     destination()?.classList.add('slot-target');
     await delay(duration(300),signal);
     if (signal.aborted) return;
-    if (event.penalty) {
+    if (taken) {
       await collect(row,score,event,view.scores[event.seat],signal);
       if (signal.aborted) return;
       drawBoard(view,count,{emptyRow:event.row});

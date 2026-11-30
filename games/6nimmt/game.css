@@ -741,3 +741,14 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 .house-controls > :not(summary) { margin-block-start:8px; }
 .house-controls fieldset { border:0; padding:0; min-width:0; }
 .house-controls fieldset:disabled { opacity:.65; }
+
+.item-pool small { display:block; margin-left:1.5em; color:var(--muted); }
+.item-pool .lease-option { align-items:flex-start; margin-block:6px; }
+#item-toggle { min-height:33px; padding:.2rem .5rem; }
+#blind-notice, #item-notice { grid-column:1/-1; font-size:.74rem; color:var(--gold); }
+#game.blind-table #board :is(.card > *, .row-label small, .prediction-ghost) { visibility:hidden; }
+#game.blind-table #board .card { background:#26334a; box-shadow:inset 0 0 0 2px #80684470; }
+#game.blind-table #board .card::after { visibility:hidden; }
+#game-tools.blind-table :is(#replay,#log-panel,#penalty-panel,#round-log) { display:none; }
+
+#item-notice { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
