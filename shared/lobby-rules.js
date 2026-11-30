@@ -8,6 +8,15 @@ export const DEFAULT_SETTINGS = { humans: 2, roundCount: 1, selectionSeconds: 0,
   { name: 'NPC 3', level: 'normal' }, { name: 'NPC 4', level: 'normal' },
 ] };
 
+export function cleanRoomName(value, nickname) {
+  if (typeof value !== 'string') throw new Error('방 이름을 확인하세요.');
+  const title = value.trim();
+  if (Array.from(title).length > 30 || /[\u0000-\u001f\u007f]/u.test(title)) {
+    throw new Error('방 이름은 줄바꿈 없이 30자 이하여야 합니다.');
+  }
+  return title || nickname + '님의 방';
+}
+
 export function cleanSettings(settings) {
   const { humans, npcs, roundCount = 1, selectionSeconds = 0, replaceMissing = false, reconnectSeconds = 30 } = settings;
   if (!Number.isInteger(humans) || humans < 1 || humans > 6 || !Array.isArray(npcs) || humans + npcs.length > 6 || humans + npcs.length < 2) {

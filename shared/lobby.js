@@ -24,6 +24,7 @@ export async function lobbyBackend(mode) {
   }
   const observe = (code, emoji = false) => (direction,payload) => usage.record(code,direction,payload,{realtime:true,emoji});
   return {
+    list: (game) => rpc(client,'arcade_list_rooms',{ p_game:game }),
     profile: () => anonymousProfile(client),
     nickname: name => setNickname(client, name),
     snapshot: (code, includeMatch = false) => call(code,'arcade_snapshot',{ p_code:code,p_match:includeMatch }),

@@ -391,6 +391,26 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
     assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_daily where day < arcade_private.usage_day()-364")).rows[0].n,0);
     assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_error_daily where kind='old'")).rows[0].n,0);
+    const directory = (privateRooms=false) => json("select public.arcade_list_rooms('6nimmt',$1) as result",[privateRooms]);
+    await login(host);
+    await assert.rejects(command('create',null,{game:'6nimmt',roomName:'긴'.repeat(31),listed:true}), /30자/);
+    await assert.rejects(command('create',null,{game:'6nimmt',listed:'true'}), /공개 범위/);
+    const hiddenRoom=await command('create',null,{game:'6nimmt'});
+    assert.match(hiddenRoom.roomName,/님의 방$/);
+    assert.equal(hiddenRoom.listed,false);
+    const publicRoom=await command('create',null,{game:'6nimmt',roomName:'  황소 Table  ',listed:true});
+    assert.equal(publicRoom.roomName,'황소 Table');
+    await login(null);
+    const publicList=await directory();
+    assert.deepEqual(publicList.map(entry=>entry.code),[publicRoom.code]);
+    assert.equal(publicList[0].joinable,true);
+    await assert.rejects(directory(true), /등록된 관리자/);
+    await login(admin);
+    assert.deepEqual(new Set((await directory(true)).map(entry=>entry.code)),new Set([hiddenRoom.code,publicRoom.code]));
+    await db.exec('reset role');
+    await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[publicRoom.id]);
+    await login(null);
+    assert.deepEqual(await directory(),[]);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();

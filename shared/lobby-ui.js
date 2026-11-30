@@ -4,7 +4,7 @@ import { cleanNickname } from './auth.js';
 import { onlineConfigured } from './config.js';
 import { games, getGame } from './catalog.js';
 import { reconcile } from './realtime.js';
-import { ROOM_CODE } from './lobby-rules.js';
+import { cleanRoomName, ROOM_CODE } from './lobby-rules.js';
 import { clockOptions, leaseOptions, roundOptions } from './play-settings.js';
 import { LEVELS } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
@@ -25,6 +25,7 @@ let present = null;
 let draft = null;
 let finishTimer;
 let maintainedMatch;
+let directoryVersion=0;
 
 const fail = message => {
   $('error').textContent = message;
@@ -33,6 +34,31 @@ const fail = message => {
 const options = (items, selected) => items.map(([value, label]) =>
   `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
 const numerals = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => [first + i, `${first + i}명`]);
+const clockLabels = { normal:'일반', timer:'타이머', hardcore:'하드코어' };
+
+async function refreshDirectory() {
+  if (!backend || room) return;
+  const version=++directoryVersion;
+  const status=$('directory-status');
+  const results=$('directory-rooms');
+  status.textContent='활성 방을 확인하는 중입니다.';
+  results.replaceChildren();
+  try {
+    const available=await backend.list($('game-select').value);
+    if (version!==directoryVersion) return;
+    status.textContent=available.length ? '최근 활동 순 · 최대 50개' : '현재 표시할 방이 없습니다.';
+    results.innerHTML=available.map(entry=>`<li class="directory-room">
+      <div><strong>${escapeHtml(entry.roomName ?? '게임방')}</strong>
+      <small>${escapeHtml(getGame(entry.game)?.name ?? entry.game)} · ${entry.status==='waiting' ? '대기 중' : '경기 중'}
+      · 실제 ${entry.participants}/${entry.humans}명 · NPC ${entry.npcs}명</small>
+      <small>${clockLabels[entry.clockMode] ?? '일반'} · ${entry.roundCount}라운드 · ${entry.houseRules ? '하우스룰 적용' : '기본 규칙'}</small></div>
+      ${entry.joinable ? `<button class="button secondary" type="button" data-join="${escapeHtml(entry.code)}">참가</button>` : '<span class="muted">참가 불가</span>'}
+    </li>`).join('');
+  } catch (error) {
+    if (version===directoryVersion) status.textContent=error.message;
+  }
+}
+
 const controls = () => document.querySelectorAll('button, #entry input, #entry select');
 
 async function run(task) {
@@ -79,6 +105,7 @@ function render() {
   const root = $('room');
   root.hidden = !room;
   $('entry').hidden = Boolean(room);
+  $('directory').hidden = Boolean(room);
   if (!room) return;
   const { code, host, viewer, members, settings, status } = room;
   const game = getGame(room.game);
@@ -89,7 +116,7 @@ function render() {
   const invite = roomLink('./lobby.html', room, mode);
   const gameUrl = roomLink(game.path, room, mode);
   root.innerHTML = `
-    <div class="room-heading"><div><h2>${game.name}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
+    <div class="room-heading"><div><h2>${escapeHtml(room.roomName ?? game.name)}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
     <div class="actions"><button id="invite" class="button secondary" type="button">초대 링크 복사</button></div>
     <input id="invite-fallback" aria-label="초대 링크" readonly value="${escapeHtml(invite.href)}" hidden>
     <h3>참가자 ${members.length} / ${settings.humans}</h3>
@@ -246,6 +273,7 @@ function command(action, payload = {}) {
       draft = null;
       history.replaceState(null, '', `?game=${next.game}&mode=${mode}`);
       render();
+      await refreshDirectory();
     } else {
       if (action === 'settings') draft = null;
       apply(next);
@@ -256,11 +284,23 @@ function command(action, payload = {}) {
 async function enter(action, invitedCode = null) {
   const code = invitedCode?.trim().toUpperCase();
   if (action === 'join' && !ROOM_CODE.test(code ?? '')) throw new Error('초대 코드는 영문과 숫자 6자리입니다.');
-  await backend.nickname(cleanNickname($('nickname').value));
-  const next = await backend.command(action, code ?? null, { game: $('game-select').value });
+  const nickname=cleanNickname($('nickname').value);
+  const payload={ game:$('game-select').value };
+  if (action==='create') Object.assign(payload,{
+    roomName:cleanRoomName($('room-name').value,nickname),listed:$('room-listed').checked,
+  });
+  await backend.nickname(nickname);
+  const next = await backend.command(action, code ?? null, payload);
   history.replaceState(null, '', roomLink('./lobby.html', next, mode));
   attach(next);
 }
+
+$('directory-refresh').onclick=()=>run(refreshDirectory);
+$('game-select').onchange=refreshDirectory;
+$('directory-rooms').onclick=event=>{
+  const join=event.target.closest('[data-join]');
+  if (join) run(()=>enter('join',join.dataset.join));
+};
 
 $('online-link').href = `?game=${gameFromUrl.id}&mode=online`;
 $('mock-link').href = `?game=${gameFromUrl.id}&mode=mock`;
@@ -281,6 +321,7 @@ $('join-form').onsubmit = event => {
 try {
   backend = await lobbyBackend(mode);
   $('entry').hidden = false;
+  $('directory').hidden = false;
   const profile = await backend.profile();
   $('nickname').value ||= profile?.nickname ?? '';
   if (profile && ROOM_CODE.test(codeFromUrl)) {
@@ -290,6 +331,7 @@ try {
       $('code').focus();
     }
   }
+  if (!room) await refreshDirectory();
 } catch (error) {
   fail(error.message);
 }

@@ -1,7 +1,7 @@
 import { watchMockReactions } from './reactions.js';
 import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
-import { cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
+import { cleanRoomName, cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
 import { createMatch, matchView, submitCard, submitRow, markRoundReady } from '../games/6nimmt/rules.js';
 import { driveMatch } from '../games/6nimmt/match-events.js';
 import { setClock } from './play-settings.js';
@@ -14,7 +14,7 @@ const load = () => JSON.parse(localStorage.getItem(STORAGE) ?? '{}');
 
 function roomView(room, viewer) {
   const { id, code, game, host, status, members, settings, revision, match } = room;
-  return { id, code, game, host, status, members, settings, revision, viewer, matchId: match?.id ?? null };
+  return { id, code, game, host, status, members, settings, revision, viewer, roomName:room.roomName, listed:room.listed, matchId: match?.id ?? null };
 }
 
 function projectMatch(room, viewer, now = Date.now()) {
@@ -74,6 +74,7 @@ export function createMockBackend() {
       room = rooms[code] = {
         id: crypto.randomUUID(), code, game: payload.game, host: profile.id,
         status: 'waiting', members: [], settings: cleanSettings(DEFAULT_SETTINGS),
+        roomName:cleanRoomName(payload.roomName ?? '',profile.nickname),listed:payload.listed === true,
         revision: 0, updated: Date.now(), match: null,
       };
     } else room = find(rooms, code);
@@ -188,6 +189,14 @@ export function createMockBackend() {
   }
 
   return {
+    list: async game => Object.values(load()).filter(room=>room.listed && room.game===game
+      && room.status!=='finished' && Date.now()-room.updated<ROOM_TTL).sort((a,b)=>b.updated-a.updated).slice(0,50).map(room=>({
+      id:room.id,code:room.code,game:room.game,status:room.status,roomName:room.roomName,listed:room.listed,
+      humans:room.settings.humans,participants:room.members.length,npcs:room.settings.npcs.length,
+      clockMode:room.settings.clockMode ?? (room.settings.selectionSeconds ? 'timer' : 'normal'),
+      roundCount:room.settings.roundCount,houseRules:Boolean(room.settings.houseRulesEnabled),
+      joinable:room.status==='waiting' && room.members.length<room.settings.humans,
+    })),
     profile: async () => profile,
     nickname: async nickname => {
       profile = { ...profile, nickname: cleanNickname(nickname) };
