@@ -40,26 +40,49 @@ function seatStatus(view, seat) {
 }
 
 export function createPresenter({ scores, board, reveal, layer, audio, speed }) {
+  let roster;
+  let plaques;
+
   function duration(ms) {
     return Math.round(ms * (matchMedia('(prefers-reduced-motion: reduce)').matches ? .035 : speed() / 1500));
   }
 
   function drawScores(view, showState = true) {
-    const bubbles = new Map([...scores.querySelectorAll('.seat-reaction')].map(bubble=>[bubble.parentElement.dataset.seat,bubble]));
-    const plaques = view.players.map((player, seat) => {
+    const nextRoster = JSON.stringify(view.players.map(player=>[player.id,player.name]));
+    if (roster !== nextRoster) {
+      const seats = view.players.map((player, seat) => {
+        const name = escapeHtml(player.name);
+        return `<div class="score" data-seat="${seat}" ${accent(seat)}>
+          <span class="score-name"><span class="seat-online" role="img" hidden></span><span title="${name}">${name}</span></span>
+          <b></b><small class="seat-state" hidden></small>
+        </div>`;
+      });
+      const split = Math.ceil(seats.length/2);
+      scores.innerHTML = `<div class="score-rail rail-left">${seats.slice(0,split).join('')}</div>
+        <div class="score-rail rail-right">${seats.slice(split).join('')}</div>`;
+      plaques = Array.from(scores.querySelectorAll('.score'),element=>({
+        element, points:element.querySelector('b'), state:element.querySelector('.seat-state'),
+        indicator:element.querySelector('.seat-online'),
+      }));
+      roster = nextRoster;
+    }
+    const viewer = view.viewerSeat ?? view.own?.seat;
+    for (const [seat,player] of view.players.entries()) {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
       const connected = showState && view.present && player.level === 'human' ? view.present.includes(player.id) : null;
-      const indicator = connected == null ? '' :
-        `<span class="seat-online ${connected ? 'connected' : 'disconnected'}" role="img" aria-label="${connected ? '연결됨' : '연결 끊김'}" title="${connected ? '연결됨' : '연결 끊김'}"></span>`;
-      return `<div class="score" data-seat="${seat}" ${accent(seat)}><span class="score-name">${indicator}<span title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</span></span>
-        <b>${view.scores[seat]}점</b>${label ? `<small class="seat-state ${status}">${label}</small>` : ''}</div>`;
-    });
-    const split = Math.ceil(plaques.length/2);
-    scores.innerHTML = `<div class="score-rail rail-left">${plaques.slice(0,split).join('')}</div>
-      <div class="score-rail rail-right">${plaques.slice(split).join('')}</div>`;
-    for (const plaque of scores.querySelectorAll('.score[data-seat]')) {
-      const bubble = bubbles.get(plaque.dataset.seat);
-      if (bubble) plaque.append(bubble);
+      const {element, points, state, indicator} = plaques[seat];
+      element.toggleAttribute('data-own',seat === viewer);
+      points.textContent = `${view.scores[seat]}점`;
+      state.hidden = !label;
+      state.className = `seat-state ${status}`;
+      state.textContent = label;
+      indicator.hidden = connected == null;
+      if (!indicator.hidden) {
+        const connectionLabel = connected ? '연결됨' : '연결 끊김';
+        indicator.classList.toggle('connected',connected);
+        indicator.setAttribute('aria-label',connectionLabel);
+        indicator.title = connectionLabel;
+      }
     }
   }
 
@@ -201,7 +224,9 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const pop = document.createElement('strong');
     pop.className = 'score-gain';
     pop.textContent = `+${event.penalty}점`;
+    score.querySelector('.score-gain')?.remove();
     score.append(pop);
+    setTimeout(()=>pop.remove(),650);
     const number = score.querySelector('b');
     const total = event.scores[event.seat];
     const started = performance.now();

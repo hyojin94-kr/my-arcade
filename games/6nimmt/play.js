@@ -180,7 +180,7 @@ function drawGuide(view, count) {
   if (advice.landed != null) {
     forecast = `<span>내 카드가 ${advice.landed+1}번 줄에 놓였습니다.</span>`;
   } else if ($('predict').checked) {
-    if (advice.waiting) forecast = '<span>선행 카드의 줄 선택 후 예상 위치 갱신</span>';
+    if (advice.waiting) forecast = '<span>선행 카드의 줄 선택 후 갱신</span>';
     else if (advice.forced) forecast = '<span class="forced-forecast">현재 보드 기준 · 강제 줄 선택 예상</span>';
     else {
       forecast = `<span>현재 보드 기준 · ${advice.card}번 → ${advice.row+1}번 줄${advice.penalty ? ` · ${advice.penalty}점 위험` : ''}</span>`;
@@ -338,7 +338,7 @@ function paintActions(view) {
       content = pending.seat === own?.seat && !view.substitutes?.[own?.seat]
         ? `<h3 class="take-on-board">가져갈 줄을 선택하세요</h3><p class="take-on-board">모든 줄 끝보다 작은 카드입니다. 테이블에서 벌점 버튼을 누르세요.</p>
           <div class="row-choices" role="group" aria-label="가져갈 줄 선택">${view.rows.map((row,index) => button(`${index+1}줄 · ${rowScore(row)}점`,'take',`data-row="${index}"`)).join('')}</div>`
-        : `<p>${escapeHtml(players[pending.seat].name)}님의 줄 선택을 기다리고 있습니다.</p>`;
+        : `<p class="take-wait">${escapeHtml(players[pending.seat].name)}님의 줄 선택을 기다리고 있습니다.</p>`;
       break;
     case 'next':
       content = `<h3>턴 종료</h3>${button('다음 턴', 'next')}`;

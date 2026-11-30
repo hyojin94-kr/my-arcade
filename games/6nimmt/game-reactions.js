@@ -7,6 +7,7 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
   let ready = false;
   let timer;
   let players = [];
+  let viewer;
 
   buttons.innerHTML = Object.entries(emojis).map(([key,[emoji,label]])=>
     `<button class="button secondary" type="button" data-emoji="${key}" aria-label="${label}">${emoji}</button>`).join('');
@@ -22,13 +23,17 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     const seat = players.findIndex(player=>player.id===author);
     const plaque = scores.querySelector(`.score[data-seat="${seat}"]`);
     if (!plaque) return;
-    plaque.querySelector('.seat-reaction')?.remove();
+    const previous = plaque.querySelector('.seat-reaction');
+    if (previous?.dataset.emoji === key) return previous;
+    previous?.remove();
     const bubble = document.createElement('span');
     bubble.className = 'seat-reaction';
+    bubble.dataset.emoji = key;
     bubble.textContent = emojis[key][0];
     bubble.setAttribute('aria-label',emojis[key][1]);
     plaque.append(bubble);
     setTimeout(()=>bubble.remove(),2400);
+    return bubble;
   }
 
   function close() {
@@ -48,6 +53,7 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     close();
     if (!backend.reactions) return;
     players=room.match.players;
+    viewer=room.viewer;
     matchId=room.matchId;
     connection=backend.reactions(room,players.filter(player=>player.level==='human').map(player=>player.id),show,value=>{
       ready=value;
@@ -64,9 +70,16 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     applyAvailability();
     clearTimeout(timer);
     timer=setTimeout(applyAvailability,reactionCooldown);
+    const bubble=show(viewer,control.dataset.emoji);
     try {
-      if (!await connection.send(control.dataset.emoji)) status.textContent='실시간 연결을 확인한 후 다시 보내세요.';
-    } catch { status.textContent='감정표현을 보내지 못했습니다.'; }
+      if (!await connection.send(control.dataset.emoji)) {
+        bubble?.remove();
+        status.textContent='실시간 연결을 확인한 후 다시 보내세요.';
+      }
+    } catch {
+      bubble?.remove();
+      status.textContent='감정표현을 보내지 못했습니다.';
+    }
   });
 
   enabled.addEventListener('change',()=>{
