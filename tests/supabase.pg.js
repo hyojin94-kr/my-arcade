@@ -482,6 +482,13 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(Object.keys(variantView.penalties).length,16);
     assert.ok(Object.values(variantView.penalties).every(point=>point>=1&&point<=20));
     assert.ok(!('hands' in variantView));
+    // Guarantee a forced take in the sixth row independently of the random deal.
+    await db.exec('reset role');
+    await db.query(`select arcade_private.nimmt_store($1,arcade_private.nimmt_load($1) ||
+      '{"rows":[[20],[30],[40],[50],[60],[70]],"hands":[[1,2,3,4,5,6,7,8,9,10],[80,81,82,83,84,85,86,87,88,89]],"picks":[null,80]}')`,
+      [runningVariant.matchId]);
+    await login(host);
+    variantView=(await snapshot(variant.code)).match;
     let taken=false;
     for(let step=0;step<50&&variantView.phase!=='end';step++){
       const commandData={matchId:runningVariant.matchId,round:variantView.round};
@@ -513,6 +520,12 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
         'select arcade_private.nimmt_item_apply($1::jsonb,$2,$3::jsonb,$4) as result',
         [JSON.stringify(state),chair,JSON.stringify({key,round:state.round,...payload}),now],
       );
+      const npcItem=capacity=>json(
+        "select arcade_private.nimmt_npc_item('[12,25]','[\"shield\",\"foresight\"]','[[3,7,9,10],[18]]','[0,0]',0,'lv5',2,false,'[false,true]',$1) as result",
+        [capacity],
+      );
+      assert.equal((await npcItem(5)).key,'shield');
+      assert.equal((await npcItem(7)).key,'foresight');
       await assert.rejects(sqlItem(state,0,'foresight',{target:1}),/아직 미제출/);
       const picked={...state,picks:[null,11,null,null]};
       const foresight=await sqlItem(picked,0,'foresight',{target:1});
