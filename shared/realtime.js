@@ -1,4 +1,4 @@
-export function watchSupabaseRoom(client, code, roomID, viewer, update, status) {
+export function watchSupabaseRoom(client, code, roomID, viewer, update, status, observe = () => {}) {
   let active = true;
   let connection = false;
   const channel = client.channel(`arcade:${roomID}`, { config: { private: true, presence: { key: viewer } } });
@@ -7,14 +7,16 @@ export function watchSupabaseRoom(client, code, roomID, viewer, update, status) 
   channel
     .on('postgres_changes', {
       event: 'UPDATE', schema: 'public', table: 'arcade_rooms', filter: `code=eq.${code}`,
-    }, update)
-    .on('presence', { event: 'sync' }, () => { if (active) publishStatus(); })
+    }, payload => { if (active) { observe('receive',payload); update(); } })
+    .on('presence', { event: 'sync' }, () => { if (active) { observe('receive',channel.presenceState()); publishStatus(); } })
     .subscribe(async state => {
       if (!active) return;
       connection = state === 'SUBSCRIBED';
       publishStatus();
       if (connection) {
-        await channel.track({ online: true }).catch(() => {});
+        const presence = { online:true };
+        observe('send',presence);
+        await channel.track(presence).catch(() => {});
         if (active) update();
       }
     });

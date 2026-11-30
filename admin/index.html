@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1018">
+  <title>운영 관리 · MY ARCADE</title>
+  <link rel="stylesheet" href="../shared/arcade.css">
+  <link rel="stylesheet" href="./admin.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+      <nav aria-label="주 메뉴"><a href="../">게임 목록</a><button type="button" class="button secondary" id="logout" hidden>로그아웃</button></nav>
+    </div>
+  </header>
+  <main class="shell admin-shell">
+    <div class="page-heading">
+      <div><p class="eyebrow">MY ARCADE 운영</p><h1>관리자 대시보드</h1></div>
+      <span id="updated" class="muted" role="status"></span>
+    </div>
+    <p id="notice" class="notice muted" role="status">세션을 확인하는 중입니다.</p>
+    <section id="sign-in" class="panel auth-panel" aria-labelledby="login-heading" hidden>
+      <h2 id="login-heading">관리자 로그인</h2>
+      <p class="muted">Supabase에 등록된 관리자 이메일 계정을 사용하세요.</p>
+      <form id="login-form" class="stack">
+        <label class="field">이메일<input name="email" type="email" required autocomplete="username"></label>
+        <label class="field">비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
+        <button type="submit" class="button primary">로그인</button>
+      </form>
+    </section>
+    <div id="dashboard" class="stack" hidden>
+      <nav class="local-nav" aria-label="관리 항목"><a href="#usage">사용량</a><a href="#rooms">게임방</a><a href="#operations">운영 설정</a></nav>
+      <section id="usage" class="stack" aria-labelledby="usage-heading">
+        <div class="section-heading"><div><h2 id="usage-heading">온라인 사용량</h2><p class="muted">한국 표준시 기준 · 서버 집계와 브라우저 표본</p></div><button type="button" class="button secondary" id="download">CSV 다운로드</button></div>
+        <form class="panel filters" id="filters">
+          <div class="presets" aria-label="조회 기간">
+            <button type="button" class="button secondary" data-days="1">오늘</button>
+            <button type="button" class="button secondary" data-days="7" aria-pressed="true">최근 7일</button>
+            <button type="button" class="button secondary" data-days="30">최근 30일</button>
+          </div>
+          <label class="field">시작 날짜<input type="date" id="date-from" required></label>
+          <label class="field">종료 날짜<input type="date" id="date-to" required></label>
+          <label class="field">게임<select id="game-filter"><option value="">전체 게임</option></select></label>
+          <button class="button primary" type="submit">새로고침</button>
+        </form>
+        <div id="headline" class="metrics"></div>
+        <div id="charts" class="charts"></div>
+        <article class="panel stack">
+          <div class="section-heading"><div><h3>서버 집계</h3><p class="muted">계측 배포 이후 검증을 통과한 게임 요청과 저장된 경기 상태를 집계합니다.</p></div></div>
+          <div class="table-scroll" id="server-totals"></div>
+        </article>
+        <article class="panel stack">
+          <div class="section-heading"><div><h3>브라우저 추정</h3><p class="muted">기존 게임 요청에 포함된 표본입니다. 누락되거나 조작될 수 있으며 Supabase 공식 청구 사용량은 Supabase Dashboard에서 확인하세요.</p></div></div>
+          <div class="table-scroll" id="client-totals"></div>
+        </article>
+      </section>
+      <section id="rooms" class="panel stack" aria-labelledby="rooms-heading">
+        <div class="section-heading"><div><h2 id="rooms-heading">온라인 게임방</h2><p class="muted">최근 활동 순 · 방당 상태 및 참가 인원</p></div><button type="button" class="button secondary" id="room-refresh">게임방 조회</button></div>
+        <div class="table-scroll" id="room-list"><p class="muted">게임방 목록은 조회할 때 불러옵니다.</p></div>
+        <div class="actions" id="room-pages" hidden><button type="button" class="button secondary" id="rooms-prev">이전</button><button type="button" class="button secondary" id="rooms-next">다음</button></div>
+      </section>
+      <section id="operations" class="panel stack" aria-labelledby="operations-heading">
+        <div class="section-heading"><div><h2 id="operations-heading">온라인 운영 설정</h2><p class="muted">생성 잠금 중에도 기존 방 참가, 경기 진행, 재접속은 유지됩니다.</p></div></div>
+        <div id="creation-policy" class="stack"></div>
+        <div class="operation"><div><strong>만료된 방 정리</strong><p class="muted">24시간 활동이 없었던 방을 최대 200개 정리합니다.</p></div><button type="button" class="button secondary danger" id="cleanup">정리</button></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="confirm-dialog" class="panel confirm-dialog">
+    <form class="stack" id="confirm-form">
+      <h2 id="confirm-title"></h2><p id="confirm-description"></p>
+      <label class="field"><span id="confirm-label"></span><input id="confirmation" required autocomplete="off" autocapitalize="characters"></label>
+      <div class="actions"><button class="button secondary" type="button" id="cancel-confirm">취소</button><button class="button secondary danger" type="submit">확인</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="./admin.js"></script>
+</body>
+</html>

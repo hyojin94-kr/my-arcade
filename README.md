@@ -72,3 +72,7 @@ npm run test:sql
 `npm test`는 규칙, 전체 경기 진행, 은닉과 중복 입력, NPC 난이도, Mock 방 흐름을 검증합니다. `npm run test:sql`은 임시 PostgreSQL(PGlite)에 마이그레이션을 그대로 적용하고, Supabase의 인증·Realtime 스키마를 흉내 내 실제 SQL 권한과 RPC를 검사합니다. 운영 검증은 독립 브라우저 프로필 두 개에서 초대 링크를 사용해 진행합니다. 참가자별 비공개 손패, 턴 변경, 새로고침 복귀와 재대결을 확인합니다.
 
 [개발 가이드](AGENTS.md) · [작업 내역과 제한 사항](docs/implementation.md)
+
+## 운영 관리자
+
+[관리자 페이지](https://hyojin94-kr.github.io/my-arcade/admin/)에서 게임별 이용 빈도와 요청 효율, 활성 방, 신규 방 생성 정책을 확인할 수 있습니다. 일별 서버 집계와 브라우저 추정값을 구분하며 관리자 통계는 화면에 들어가거나 수동으로 조회할 때 불러옵니다. 관리자 이메일 계정 생성, UUID 등록, 선택 사항인 만료 방 자동 정리는 [관리자 설정 안내](docs/admin-setup.md)를 따르세요.

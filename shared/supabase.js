@@ -1,24 +1,31 @@
 import { config, onlineConfigured } from './config.js';
 
-let client;
-export function getSupabase() {
+let gameClient;
+let adminClient;
+const sdk = () => import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.94.0/+esm');
+
+function connect(storageKey, storage) {
   if (!onlineConfigured) throw new Error('Supabase 설정이 비어 있습니다. 싱글, 로컬 또는 Mock 체험을 이용하세요.');
-  client ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.94.0/+esm')
-    .then(({ createClient }) => createClient(config.supabaseUrl, config.publishableKey, {
-      auth: { storageKey: 'my-arcade-auth-v1', detectSessionInUrl: false },
-    }))
-    .catch(error => {
-      client = undefined;
-      throw error;
-    });
-  return client;
+  return sdk().then(({ createClient }) => createClient(config.supabaseUrl,config.publishableKey,{
+    auth:{ storageKey, storage, detectSessionInUrl:false },
+  }));
+}
+
+export function getSupabase() {
+  gameClient ??= connect('my-arcade-auth-v1').catch(error=>{ gameClient=undefined; throw error; });
+  return gameClient;
+}
+
+export function getAdminSupabase() {
+  adminClient ??= connect('my-arcade-admin-auth-v1',sessionStorage).catch(error=>{ adminClient=undefined; throw error; });
+  return adminClient;
 }
 
 export async function rpc(client, name, args) {
-  const { data, error } = await client.rpc(name, args);
+  const { data, error, status } = await client.rpc(name, args);
   if (error?.code === 'PGRST202') {
     throw new Error('게임 서버 배포를 기다리는 중입니다. 잠시 후 다시 시도해 주세요.');
   }
-  if (error) throw new Error(error.message);
+  if (error) throw Object.assign(new Error(error.message),{code:error.code,status:error.status ?? status});
   return data;
 }
