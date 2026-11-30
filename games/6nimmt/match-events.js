@@ -1,4 +1,4 @@
-import { cheapestRow, chooseNpcCard, dealNumber, turnNumber, submitCard, submitRow, targetRow, startNextDeal, roundReady } from './rules.js';
+import { cheapestRow, chooseNpcCard, dealNumber, turnNumber, submitCard, submitRow, targetRow, startNextDeal, roundReady, npcView } from './rules.js';
 
 export function penaltyHistory(view, count = view.events.length) {
   return view.events.slice(0, count).flatMap((event, index) => {
@@ -27,20 +27,20 @@ export function latestReplay(view, count = view.events.length) {
   const rows = turnNumber(turn) === 1 ? dealRows(view,turn) : prior?.rows;
   if (!rows) return null;
   return {
-    players: view.players, deals:view.deals, viewerSeat: view.viewerSeat ?? view.own?.seat, rows, scores: prior?.scores ?? view.players.map(() => 0), round: view.events[first].round,
+    players: view.players, rules:view.rules, dealPenalties:view.dealPenalties, deals:view.deals, viewerSeat: view.viewerSeat ?? view.own?.seat, rows, scores: prior?.scores ?? view.players.map(() => 0), round: view.events[first].round,
     events: view.events.slice(0, complete * view.players.length), start: first,
     reveal: view.events[first].reveal, phase: 'placing',
   };
 }
 
 export function autoInput(match, seat, substitute = false, random = Math.random) {
-  const { players, phase, round, hands, rows, seen, events } = match;
+  const { players, phase, round, hands, rows, events } = match;
   if (phase === 'take') {
-    submitRow(match, players[seat].id, round, events.length, cheapestRow(rows), random);
+    submitRow(match, players[seat].id, round, events.length, cheapestRow(rows,match.penalties), random);
   } else if (phase === 'pick') {
     const hand = hands[seat];
     const card = substitute
-      ? chooseNpcCard({ hand, level:'lv3',rows,seen,opponentCount:players.length-1,scores:match.scores,seat,turn:turnNumber(round) }, random)
+      ? chooseNpcCard(npcView(match,seat,'lv3'),random)
       : hand[Math.floor(random() * hand.length)];
     submitCard(match, players[seat].id, round, card, random);
   }

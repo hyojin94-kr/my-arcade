@@ -3,11 +3,13 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as rules from '../games/6nimmt/rules.js';
+import { normalizeRules } from '../games/6nimmt/variants.js';
 
 const { values:opts }=parseArgs({options:{
   games:{type:'string',default:'250'},seed:{type:'string',default:'20261201'},
   levels:{type:'string',default:'lv1,lv2,lv3,lv4,lv5'},rounds:{type:'string',default:'1'},
   'baseline-dir':{type:'string'},output:{type:'string'},seats:{type:'string'},
+  rows:{type:'string'},capacity:{type:'string'},'penalty-max':{type:'string'},
 }});
 const games=Number(opts.games),seed=Number(opts.seed),rounds=Number(opts.rounds);
 const levels=opts.levels.split(',');
@@ -17,12 +19,16 @@ if (!Number.isInteger(games)||games<1||games>20000||!Number.isInteger(seed)||![1
   || order.length!==levels.length||new Set(order).size!==order.length||order.some(i=>!Number.isInteger(i)||i<0||i>=levels.length)) {
   throw new Error('Use 1–20000 games, an integer seed, 2–6 levels, and a zero-based seat permutation.');
 }
+const variant=opts.rows || opts.capacity || opts['penalty-max'] ? normalizeRules({
+  version:1,rows:Number(opts.rows??4),capacity:Number(opts.capacity??5),penaltyMax:opts['penalty-max']?Number(opts['penalty-max']):null,
+}) : null;
 const baseline=opts['baseline-dir'] ? await import(pathToFileURL(join(resolve(opts['baseline-dir']),'games/6nimmt/rules.js'))) : null;
 const randomSeed=seed=>()=> (seed=(Math.imul(1664525,seed)+1013904223)>>>0)/2**32;
 const oldLevel={lv1:'easy',lv2:'easy',lv3:'normal',lv4:'hard',lv5:'hard'};
 const mean=values=>values.reduce((sum,value)=>sum+value,0)/values.length;
 
 function benchmark(engine,legacy=false) {
+  const ruleSet=legacy?null:variant;
   const measurements=Object.fromEntries([...new Set(levels)].map(level=>[level,{
     scores:[],wins:0,ties:0,ranks:0,last:0,forced:0,costly:0,sacrifices:0,examples:[],decisions:0,totalMs:0,maxMs:0,
   }]));
@@ -30,7 +36,7 @@ function benchmark(engine,legacy=false) {
     const rotated=order.map((_,i)=>levels[order[(i+game)%levels.length]]);
     const players=rotated.map((_,seat)=>({id:String(seat),name:'P'+seat,level:'human'}));
     const draw=randomSeed(seed+game);
-    const match=engine.createMatch('benchmark',players,{random:draw,manual:true,totalRounds:rounds});
+    const match=engine.createMatch('benchmark',players,{random:draw,manual:true,totalRounds:rounds,rules:ruleSet});
     while(match.phase!=='end'){
       const turn=match.round, capacity=match.rules?.capacity ?? 5;
       const choices=rotated.map((level,seat)=>{
@@ -38,7 +44,7 @@ function benchmark(engine,legacy=false) {
         const hand=match.hands[seat];
         const random=randomSeed(seed+Math.imul(game+1,16219)+Math.imul(turn,193)+seat*37);
         const start=performance.now();
-        const card=engine.chooseNpcCard({
+        const card=engine.chooseNpcCard(engine.npcView ? engine.npcView(match,seat,level) : {
           hand,level:legacy?oldLevel[level]:level,rows:match.rows,seen:match.seen,
           opponentCount:players.length-1,scores:match.scores,seat,turn:engine.turnNumber(turn),capacity,
         },random);
@@ -48,8 +54,8 @@ function benchmark(engine,legacy=false) {
         bin.maxMs=Math.max(bin.maxMs,elapsed);
         const direct=number=>{
           const target=engine.targetRow(match.rows,number);
-          return target<0 ? Math.min(...match.rows.map(row=>engine.rowScore(row)))
-            : match.rows[target].length>=capacity ? engine.rowScore(match.rows[target]) : 0;
+          return target<0 ? Math.min(...match.rows.map(row=>engine.rowScore(row,match.penalties)))
+            : match.rows[target].length>=capacity ? engine.rowScore(match.rows[target],match.penalties) : 0;
         };
         const cost=direct(card);
         if (cost && hand.some(number=>direct(number)===0)) {
@@ -66,7 +72,7 @@ function benchmark(engine,legacy=false) {
       while(match.phase==='take'){
         const {seat}=match.queue[0];
         measurements[rotated[seat]].forced++;
-        engine.submitRow(match,String(seat),turn,match.events.length,engine.cheapestRow(match.rows),draw);
+        engine.submitRow(match,String(seat),turn,match.events.length,engine.cheapestRow(match.rows,match.penalties),draw);
       }
       if (match.phase==='next') engine.advanceRound(match,draw);
       if (match.phase==='round-end') engine.startNextDeal(match,draw);
@@ -94,12 +100,12 @@ function benchmark(engine,legacy=false) {
   });
 }
 const result={ algorithm:'v2-public-seeded-1',seed,games,levels,startingSeatOrder:order,rounds,
-  executedAt:new Date().toISOString(),variants:{classic:benchmark(rules)} };
+  rules:variant,executedAt:new Date().toISOString(),variants:{[variant?'house':'classic']:benchmark(rules)} };
 if(baseline) result.variants.baseline=benchmark(baseline,true);
 const json=JSON.stringify(result,null,2)+'\n';
 if (opts.output) {
   await writeFile(opts.output+'.json',json);
-  const metrics=Object.keys(result.variants.classic[0]).filter(key=>key!=='examples');
+  const metrics=Object.keys(Object.values(result.variants)[0][0]).filter(key=>key!=='examples');
   const headers=['algorithm','variant','seed','games','rounds','startingSeatOrder','executedAt',...metrics];
   const rows=Object.entries(result.variants).flatMap(([variant,entries])=>entries.map(entry=>[
     result.algorithm,variant,seed,games,rounds,order.join('/'),result.executedAt,...metrics.map(key=>entry[key]),

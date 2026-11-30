@@ -469,6 +469,34 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     };
     assert.equal(await npcPick(npcState),await npcPick({...npcState,
       hands:[visible.hand,[91,92],[93,94]],picks:[null,91,93],deck:[104,45,46]}));
+    await login(host);
+    const variantRules={version:1,rows:6,capacity:7,penaltyMax:20};
+    const variant=await command('create',null,{game:'6nimmt',rules:variantRules,protocol:2,clockMode:'normal'});
+    assert.deepEqual(variant.settings.rules,variantRules);
+    await command('settings',variant.code,{humans:1,npcs:[{name:'연습 NPC',level:'lv2'}],roundCount:2,rules:variantRules});
+    await assert.rejects(command('ready',variant.code,{ready:true}),/V2 하우스룰/);
+    await command('ready',variant.code,{ready:true,protocol:2});
+    const runningVariant=await command('start',variant.code,{protocol:2});
+    let variantView=(await snapshot(variant.code)).match;
+    assert.equal(variantView.rows.length,6);
+    assert.equal(Object.keys(variantView.penalties).length,16);
+    assert.ok(Object.values(variantView.penalties).every(point=>point>=1&&point<=20));
+    assert.ok(!('hands' in variantView));
+    let taken=false;
+    for(let step=0;step<50&&variantView.phase!=='end';step++){
+      const commandData={matchId:runningVariant.matchId,round:variantView.round};
+      if(variantView.phase==='pick') await command('pick',variant.code,{...commandData,card:variantView.own.hand[0]});
+      else if(variantView.phase==='take') {
+        await command('take',variant.code,{...commandData,seq:variantView.events.length,row:5});
+        taken=true;
+      } else await command('round-ready',variant.code,commandData);
+      variantView=(await snapshot(variant.code)).match;
+      assert.ok(variantView.rows.every(row=>row.length<=7));
+    }
+    assert.equal(variantView.phase,'end');
+    assert.equal(variantView.events.length,40);
+    assert.equal(variantView.dealPenalties.length,2);
+    assert.ok(taken);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();
