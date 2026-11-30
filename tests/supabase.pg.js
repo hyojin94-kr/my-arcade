@@ -370,7 +370,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(closedRoom.expired,true);
     assert.equal(closedRoom.closed,true);
     await login(guest);
-    await assert.rejects(snapshot(created.code), /방을 찾을 수 없거나 참가하지 않았습니다/);
+    await assert.rejects(snapshot(created.code), /폐쇄되었습니다/);
     await assert.rejects(command('ready',created.code,{ready:true}), /만료/);
 
     await db.exec('reset role');
@@ -391,6 +391,65 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
     assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_daily where day < arcade_private.usage_day()-364")).rows[0].n,0);
     assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_error_daily where kind='old'")).rows[0].n,0);
+    const directory = (privateRooms=false) => json("select public.arcade_list_rooms('6nimmt',$1) as result",[privateRooms]);
+    await login(host);
+    await assert.rejects(command('create',null,{game:'6nimmt',roomName:'긴'.repeat(31),listed:true}), /30자/);
+    await assert.rejects(command('create',null,{game:'6nimmt',listed:'true'}), /공개 범위/);
+    const hiddenRoom=await command('create',null,{game:'6nimmt'});
+    assert.match(hiddenRoom.roomName,/님의 방$/);
+    assert.equal(hiddenRoom.listed,false);
+    const publicRoom=await command('create',null,{game:'6nimmt',roomName:'  황소 Table  ',listed:true});
+    assert.equal(publicRoom.roomName,'황소 Table');
+    await login(null);
+    const publicList=await directory();
+    assert.deepEqual(publicList.map(entry=>entry.code),[publicRoom.code]);
+    assert.equal(publicList[0].joinable,true);
+    await assert.rejects(directory(true), /등록된 관리자/);
+    await login(admin);
+    assert.deepEqual(new Set((await directory(true)).map(entry=>entry.code)),new Set([hiddenRoom.code,publicRoom.code]));
+    await db.exec('reset role');
+    await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[publicRoom.id]);
+    await login(null);
+    assert.deepEqual(await directory(),[]);
+    const bulk=(action,ids,confirmation)=>json('select public.arcade_admin_manage_rooms($1,$2,$3) as result',[action,ids,confirmation]);
+    await login(host);
+    await assert.rejects(bulk('close',[hiddenRoom.id],'CLOSE'),/등록된 관리자/);
+    await command('ready',hiddenRoom.code,{ready:true});
+    await login(guest);
+    await command('join',hiddenRoom.code);
+    await command('ready',hiddenRoom.code,{ready:true});
+    await login(host);
+    await command('start',hiddenRoom.code);
+    await login(guest);
+    await assert.rejects(command('close',hiddenRoom.code,{confirmation:hiddenRoom.code}),/방장만/);
+    await login(admin);
+    const earlyBefore=(await report()).usage[0].totals.endedEarly;
+    await login(host);
+    await assert.rejects(command('close',hiddenRoom.code,{confirmation:'INVALID'}),/확인/);
+    assert.equal((await command('close',hiddenRoom.code,{confirmation:hiddenRoom.code})).closed,true);
+    await login(guest);
+    await assert.rejects(snapshot(hiddenRoom.code),/폐쇄되었습니다/);
+    await assert.rejects(command('join',hiddenRoom.code),/만료/);
+    await login(admin);
+    assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
+    assert.deepEqual(await bulk('close',[hiddenRoom.id,hiddenRoom.id],'CLOSE'),{succeeded:0,failed:1});
+    const expired=await json("select public.arcade_admin_room_page('6nimmt',0,'expired') as result",[]);
+    assert.equal(expired.rows.length,2);
+    assert.deepEqual(await bulk('cleanup',[hiddenRoom.id,publicRoom.id],'CLEANUP'),{succeeded:2,failed:0});
+    assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
+    await db.exec('reset role');
+    const hardClock=await json(`select arcade_private.nimmt_clock(
+      '{"round":2,"phase":"pick","events":[{}]}','{"round":1,"phase":"pick","events":[]}',
+      '{"clockMode":"hardcore","selectionSeconds":10}',125000) as result`,[]);
+    assert.equal(hardClock.opensAt,125000);
+    assert.equal(hardClock.deadline-hardClock.opensAt,10000);
+    const hardSettings=await json(`select arcade_private.clean_settings(
+      '{"humans":2,"npcs":[],"clockMode":"hardcore","selectionSeconds":60}') as result`,[]);
+    assert.equal(hardSettings.selectionSeconds,10);
+    assert.equal(hardSettings.clockMode,'hardcore');
+    const normalSettings=await json(`select arcade_private.clean_settings(
+      '{"humans":2,"npcs":[],"clockMode":"normal","selectionSeconds":60}') as result`,[]);
+    assert.equal(normalSettings.selectionSeconds,0);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();

@@ -3,9 +3,10 @@ import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
 import { onlineConfigured } from './config.js';
 import { games, getGame } from './catalog.js';
+import { getAdminSupabase, hasAdminSession, rpc } from './supabase.js';
 import { reconcile } from './realtime.js';
-import { ROOM_CODE } from './lobby-rules.js';
-import { clockOptions, leaseOptions, roundOptions } from './play-settings.js';
+import { cleanRoomName, ROOM_CODE } from './lobby-rules.js';
+import { clockModes, clockOptions, leaseOptions, roundOptions } from './play-settings.js';
 import { LEVELS } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
@@ -25,6 +26,8 @@ let present = null;
 let draft = null;
 let finishTimer;
 let maintainedMatch;
+let directoryVersion=0;
+let directoryAdmin;
 
 const fail = message => {
   $('error').textContent = message;
@@ -33,6 +36,45 @@ const fail = message => {
 const options = (items, selected) => items.map(([value, label]) =>
   `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
 const numerals = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => [first + i, `${first + i}명`]);
+const modeFor = settings=>settings.clockMode ?? (settings.selectionSeconds ? 'timer' : 'normal');
+
+async function refreshDirectory() {
+  if (!backend || room) return;
+  const version=++directoryVersion;
+  const status=$('directory-status');
+  const results=$('directory-rooms');
+  status.textContent='활성 방을 확인하는 중입니다.';
+  results.replaceChildren();
+  try {
+    const game=$('game-select').value;
+    directoryAdmin=null;
+    let available;
+    if (mode==='online' && hasAdminSession()) {
+      try {
+        const admin=await getAdminSupabase();
+        available=await rpc(admin,'arcade_list_rooms',{p_game:game,p_include_private:true});
+        if (version!==directoryVersion) return;
+        directoryAdmin=admin;
+      } catch (error) {
+        if (!['42501','PGRST301'].includes(error.code)) throw error;
+      }
+    }
+    available ??= await backend.list(game);
+    if (version!==directoryVersion) return;
+    status.textContent=available.length ? '최근 활동 순 · 최대 50개' : '현재 표시할 방이 없습니다.';
+    results.innerHTML=available.map(entry=>`<li class="directory-room">
+      <div><strong>${escapeHtml(entry.roomName ?? '게임방')}</strong>
+      <small>${escapeHtml(getGame(entry.game)?.name ?? entry.game)} · ${entry.status==='waiting' ? '대기 중' : '경기 중'}
+      · 실제 ${entry.participants}/${entry.humans}명 · NPC ${entry.npcs}명</small>
+      <small>${clockModes[entry.clockMode] ?? '일반'} · ${entry.roundCount}라운드 · ${entry.houseRules ? '하우스룰 적용' : '기본 규칙'}</small></div>
+      <div class="actions">${entry.joinable ? `<button class="button secondary" type="button" data-join="${escapeHtml(entry.code)}">참가</button>` :  '<span class="muted">참가 불가</span>'}
+      ${directoryAdmin ? `<button class="button secondary" type="button" data-close="${escapeHtml(entry.id)}" data-confirm="${escapeHtml(entry.code)}" data-playing="${entry.status==='playing'}">폐쇄</button>` : ''}</div>
+    </li>`).join('');
+  } catch (error) {
+    if (version===directoryVersion) status.textContent=error.message;
+  }
+}
+
 const controls = () => document.querySelectorAll('button, #entry input, #entry select');
 
 async function run(task) {
@@ -79,6 +121,7 @@ function render() {
   const root = $('room');
   root.hidden = !room;
   $('entry').hidden = Boolean(room);
+  $('directory').hidden = Boolean(room);
   if (!room) return;
   const { code, host, viewer, members, settings, status } = room;
   const game = getGame(room.game);
@@ -89,9 +132,10 @@ function render() {
   const invite = roomLink('./lobby.html', room, mode);
   const gameUrl = roomLink(game.path, room, mode);
   root.innerHTML = `
-    <div class="room-heading"><div><h2>${game.name}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
+    <div class="room-heading"><div><h2>${escapeHtml(room.roomName ?? game.name)}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
     <div class="actions"><button id="invite" class="button secondary" type="button">초대 링크 복사</button></div>
     <input id="invite-fallback" aria-label="초대 링크" readonly value="${escapeHtml(invite.href)}" hidden>
+    <p class="muted">${clockModes[modeFor(settings)]}${settings.selectionSeconds ? ' · '+settings.selectionSeconds+'초' : ''} · ${settings.roundCount ?? 1}라운드</p>
     <h3>참가자 ${members.length} / ${settings.humans}</h3>
     <ul class="members">
       ${members.map(member => `<li><strong>${escapeHtml(member.name)}${member.id === viewer ? ' (나)' : ''}</strong><span class="${member.ready ? 'ready' : ''}">${member.id === host ? '방장 · ' : ''}${waiting ? member.ready ? '준비 완료' : '준비 전' : '참가'}<span data-presence="${escapeHtml(member.id)}"></span></span></li>`).join('')}
@@ -104,6 +148,7 @@ function render() {
           <label class="field">실제 플레이어<select id="humans">${options(numerals(Math.max(members.length, 1), 6), (draft ?? settings).humans)}</select></label>
           <label class="field">NPC<select id="npc-count"></select></label>
           <label class="field">경기 라운드 수<select id="round-count">${options(roundOptions.map(n => [n,n+'라운드']), (draft ?? settings).roundCount ?? 1)}</select></label>
+          <label class="field">게임 모드<select id="clock-mode">${options(Object.entries(clockModes),modeFor(draft ?? settings))}</select></label>
           <label class="field">카드 · 줄 선택 제한시간<select id="selection-seconds">${options(clockOptions.map(seconds => [seconds, seconds ? seconds+'초' : '시간제한 없음']), (draft ?? settings).selectionSeconds ?? 0)}</select></label>
           <label class="field">재접속 유예시간<select id="reconnect-seconds">${options(leaseOptions.map(seconds => [seconds, seconds+'초']), (draft ?? settings).reconnectSeconds ?? 30)}</select></label>
         </div>
@@ -169,16 +214,36 @@ function bindSettings(settings, members) {
     if (level !== undefined) draft.npcs[Number(level)].level = event.target.value;
     changed();
   };
-  for (const [id, key] of [['round-count','roundCount'],['selection-seconds','selectionSeconds'],['reconnect-seconds','reconnectSeconds'],['replace-missing','replaceMissing']]) {
+  for (const [id, key] of [['round-count','roundCount'],['reconnect-seconds','reconnectSeconds'],['replace-missing','replaceMissing']]) {
     $(id).onchange = ({target}) => {
       draft ??= structuredClone(settings);
       draft[key] = target.type === 'checkbox' ? target.checked : Number(target.value);
       changed();
     };
   }
+  const syncClock=()=>{
+    $('clock-mode').value=modeFor(draft ?? settings);
+    $('selection-seconds').value=(draft ?? settings).selectionSeconds ?? 0;
+    $('selection-seconds').disabled=modeFor(draft ?? settings)==='hardcore';
+  };
+  $('clock-mode').onchange=({target})=>{
+    draft ??= structuredClone(settings);
+    draft.clockMode=target.value;
+    draft.selectionSeconds=target.value==='hardcore' ? 10 : target.value==='normal' ? 0 : draft.selectionSeconds || 20;
+    syncClock();
+    changed();
+  };
+  $('selection-seconds').onchange=({target})=>{
+    draft ??= structuredClone(settings);
+    draft.selectionSeconds=Number(target.value);
+    draft.clockMode=draft.selectionSeconds ? 'timer' : 'normal';
+    syncClock();
+    changed();
+  };
+  syncClock();
   $('room-settings').onsubmit = event => {
     event.preventDefault();
-    command('settings', draft ?? settings);
+    command('settings', { ...(draft ?? settings),clockMode:modeFor(draft ?? settings) });
   };
 }
 
@@ -221,6 +286,18 @@ function apply(next) {
   }
 }
 
+function leaveClosed() {
+  stop?.();
+  clearTimeout(finishTimer);
+  room=null;
+  draft=null;
+  $('code').value='';
+  history.replaceState(null,'',`?game=${gameFromUrl.id}&mode=${mode}`);
+  render();
+  fail('이 방이 폐쇄되어 대기실로 돌아왔습니다.');
+  refreshDirectory();
+}
+
 function attach(next) {
   stop?.();
   room = null;
@@ -228,24 +305,29 @@ function attach(next) {
   connected = false;
   present = null;
   apply(next);
-  const refresh = reconcile(() => backend.snapshot(next.code), apply, error => fail(error.message), () => room?.id === next.id);
+  const refresh = reconcile(() => backend.snapshot(next.code), apply, error => {
+    if (error.code==='PT410') leaveClosed(); else fail(error.message);
+  }, () => room?.id === next.id);
   stop = backend.watch(next, refresh, (connection, members) => {
     connected = connection;
     present = members;
     renderConnection();
-  });
+  },leaveClosed);
 }
 
 function command(action, payload = {}) {
   run(async () => {
     const next = await backend.command(action, room.code, payload);
-    if (action === 'leave') {
+    if (next.closed) {
+      leaveClosed();
+    } else if (action === 'leave') {
       stop?.();
       clearTimeout(finishTimer);
       room = null;
       draft = null;
       history.replaceState(null, '', `?game=${next.game}&mode=${mode}`);
       render();
+      await refreshDirectory();
     } else {
       if (action === 'settings') draft = null;
       apply(next);
@@ -256,11 +338,29 @@ function command(action, payload = {}) {
 async function enter(action, invitedCode = null) {
   const code = invitedCode?.trim().toUpperCase();
   if (action === 'join' && !ROOM_CODE.test(code ?? '')) throw new Error('초대 코드는 영문과 숫자 6자리입니다.');
-  await backend.nickname(cleanNickname($('nickname').value));
-  const next = await backend.command(action, code ?? null, { game: $('game-select').value });
+  const nickname=cleanNickname($('nickname').value);
+  const payload={ game:$('game-select').value };
+  if (action==='create') Object.assign(payload,{
+    roomName:cleanRoomName($('room-name').value,nickname),listed:$('room-listed').checked,
+  });
+  await backend.nickname(nickname);
+  const next = await backend.command(action, code ?? null, payload);
   history.replaceState(null, '', roomLink('./lobby.html', next, mode));
   attach(next);
 }
+
+$('directory-refresh').onclick=()=>run(refreshDirectory);
+$('game-select').onchange=refreshDirectory;
+$('directory-rooms').onclick=event=>{
+  const join=event.target.closest('[data-join]');
+  if (join) run(()=>enter('join',join.dataset.join));
+  const close=event.target.closest('[data-close]');
+  if (close && directoryAdmin && confirm(close.dataset.playing==='true'
+    ? '경기 중인 방입니다. 지금 폐쇄할까요?' : '이 방을 폐쇄할까요?')) run(async()=>{
+    await rpc(directoryAdmin,'arcade_admin_close_room',{p_room:close.dataset.close,p_confirmation:close.dataset.confirm});
+    await refreshDirectory();
+  });
+};
 
 $('online-link').href = `?game=${gameFromUrl.id}&mode=online`;
 $('mock-link').href = `?game=${gameFromUrl.id}&mode=mock`;
@@ -281,15 +381,21 @@ $('join-form').onsubmit = event => {
 try {
   backend = await lobbyBackend(mode);
   $('entry').hidden = false;
+  $('directory').hidden = false;
   const profile = await backend.profile();
   $('nickname').value ||= profile?.nickname ?? '';
   if (profile && ROOM_CODE.test(codeFromUrl)) {
     try {
       attach(await backend.snapshot(codeFromUrl));
-    } catch {
-      $('code').focus();
+    } catch (error) {
+      if (error.code==='PT410') leaveClosed(); else $('code').focus();
     }
   }
+  if (params.get('closed')==='1') {
+    history.replaceState(null,'',`?game=${gameFromUrl.id}&mode=${mode}`);
+    fail('이 방이 폐쇄되어 대기실로 돌아왔습니다.');
+  }
+  if (!room && !directoryVersion) await refreshDirectory();
 } catch (error) {
   fail(error.message);
 }

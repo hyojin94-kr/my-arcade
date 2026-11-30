@@ -1,7 +1,7 @@
 import { watchMockReactions } from './reactions.js';
 import { getGame } from './catalog.js';
 import { cleanNickname } from './auth.js';
-import { cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
+import { cleanRoomName, cleanSettings, DEFAULT_SETTINGS, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
 import { createMatch, matchView, submitCard, submitRow, markRoundReady } from '../games/6nimmt/rules.js';
 import { driveMatch } from '../games/6nimmt/match-events.js';
 import { setClock } from './play-settings.js';
@@ -14,7 +14,7 @@ const load = () => JSON.parse(localStorage.getItem(STORAGE) ?? '{}');
 
 function roomView(room, viewer) {
   const { id, code, game, host, status, members, settings, revision, match } = room;
-  return { id, code, game, host, status, members, settings, revision, viewer, matchId: match?.id ?? null };
+  return { id, code, game, host, status, members, settings, revision, viewer, roomName:room.roomName, listed:room.listed, matchId: match?.id ?? null };
 }
 
 function projectMatch(room, viewer, now = Date.now()) {
@@ -57,6 +57,9 @@ export function createMockBackend() {
 
   function read(code, includeMatch = false) {
     const room = find(load(), code);
+    if (room.closed && room.members.some(member=>member.id===profile.id)) {
+      throw Object.assign(new Error('이 방이 폐쇄되었습니다.'),{code:'PT410'});
+    }
     if (!room.members.some(member => member.id === profile.id)) throw new Error('이 방에 참가하세요.');
     return { ...roomView(room, profile.id), match: includeMatch && room.match ? projectMatch(room, profile.id) : null };
   }
@@ -74,11 +77,13 @@ export function createMockBackend() {
       room = rooms[code] = {
         id: crypto.randomUUID(), code, game: payload.game, host: profile.id,
         status: 'waiting', members: [], settings: cleanSettings(DEFAULT_SETTINGS),
+        roomName:cleanRoomName(payload.roomName ?? '',profile.nickname),listed:payload.listed === true,
         revision: 0, updated: Date.now(), match: null,
       };
     } else room = find(rooms, code);
 
     const member = room.members.find(entry => entry.id === profile.id);
+    if (room.closed) throw new Error('방이 없거나 만료되었습니다.');
     if (['create', 'join'].includes(action)) {
       if (member) return roomView(room, profile.id);
       if (!profile.nickname || room.status !== 'waiting' || room.members.length >= room.settings.humans) {
@@ -92,6 +97,11 @@ export function createMockBackend() {
       if (['settings', 'start', 'ready', 'leave'].includes(action) && room.status !== 'waiting') throw new Error('대기 중인 방에서만 가능합니다.');
 
       switch (action) {
+        case 'close':
+          if (room.host!==profile.id) throw new Error('방장만 방을 폐쇄할 수 있습니다.');
+          if (payload.confirmation!==room.code) throw new Error('방 폐쇄를 확인하세요.');
+          room.closed=true;
+          break;
         case 'settings':
           room.settings = cleanSettings(payload);
           if (room.settings.humans < room.members.length) throw new Error('현재 참가자 수보다 좌석을 줄일 수 없습니다.');
@@ -132,7 +142,7 @@ export function createMockBackend() {
           ];
           room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1 });
           const now = Date.now();
-          setClock(room.match, null, room.settings.selectionSeconds, now);
+          setClock(room.match, null, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (room.settings.replaceMissing) {
             room.leases = Object.fromEntries(room.members.map(entry => [entry.id, now + room.settings.reconnectSeconds * 1000]));
           }
@@ -151,7 +161,7 @@ export function createMockBackend() {
           if (action === 'pulse' || action === 'withdraw') {
             const changed = room.leases && maintainSeats(room, profile.id, action, now);
             if (room.status === 'playing') driveMatch(match, now);
-            setClock(match, prior, room.settings.selectionSeconds, now);
+            setClock(match, prior, room.settings.selectionSeconds, now, room.settings.clockMode);
             if (match.phase === 'end') room.status = 'finished';
             const progressed = prior.round !== match.round || prior.events.length !== match.events.length || prior.picks.some((pick, i) => pick !== match.picks[i]);
             if (changed || progressed) {
@@ -172,7 +182,7 @@ export function createMockBackend() {
             else markRoundReady(match,profile.id,payload.round);
             if (room.leases) room.leases[profile.id] = now + room.settings.reconnectSeconds * 1000;
           }
-          setClock(match, prior, room.settings.selectionSeconds, now);
+          setClock(match, prior, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (match.phase === 'end') room.status = 'finished';
           break;
         }
@@ -184,10 +194,18 @@ export function createMockBackend() {
     room.updated = Date.now();
     room.revision++;
     localStorage.setItem(STORAGE, JSON.stringify(rooms));
-    return { ...roomView(room, profile.id), rejected };
+    return { ...roomView(room, profile.id), rejected, closed:room.closed };
   }
 
   return {
+    list: async game => Object.values(load()).filter(room=>room.listed && room.game===game
+      && !room.closed && room.status!=='finished' && Date.now()-room.updated<ROOM_TTL).sort((a,b)=>b.updated-a.updated).slice(0,50).map(room=>({
+      id:room.id,code:room.code,game:room.game,status:room.status,roomName:room.roomName,listed:room.listed,
+      humans:room.settings.humans,participants:room.members.length,npcs:room.settings.npcs.length,
+      clockMode:room.settings.clockMode ?? (room.settings.selectionSeconds ? 'timer' : 'normal'),
+      roundCount:room.settings.roundCount,houseRules:Boolean(room.settings.houseRulesEnabled),
+      joinable:room.status==='waiting' && room.members.length<room.settings.humans,
+    })),
     profile: async () => profile,
     nickname: async nickname => {
       profile = { ...profile, nickname: cleanNickname(nickname) };
@@ -200,9 +218,10 @@ export function createMockBackend() {
       return navigator.locks.request(STORAGE, () => mutate(action, code, payload));
     },
     reactions: watchMockReactions,
-    watch(room, update, status) {
+    watch(room, update, status, closed=update) {
       const handler = event => {
-        if (event.key === STORAGE) update();
+        if (event.key !== STORAGE) return;
+        if (load()[room.code]?.closed) closed(); else update();
       };
       window.addEventListener('storage', handler);
       status(true, null);

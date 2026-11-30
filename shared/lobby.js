@@ -24,17 +24,18 @@ export async function lobbyBackend(mode) {
   }
   const observe = (code, emoji = false) => (direction,payload) => usage.record(code,direction,payload,{realtime:true,emoji});
   return {
+    list: (game) => rpc(client,'arcade_list_rooms',{ p_game:game }),
     profile: () => anonymousProfile(client),
     nickname: name => setNickname(client, name),
     snapshot: (code, includeMatch = false) => call(code,'arcade_snapshot',{ p_code:code,p_match:includeMatch }),
     command: (action,code,payload={}) => {
-      const batch = usage.batch(code,['rematch','withdraw','leave'].includes(action));
+      const batch = usage.batch(code,['rematch','withdraw','leave','close'].includes(action));
       return call(code,'arcade_command',{
         p_action:action,p_code:code,p_payload:batch ? { ...payload,_usage:batch } : payload,
       },batch);
     },
     reactions: (room,members,receive,status) => watchSupabaseReactions(client,room,members,receive,status,observe(room.code,true)),
-    watch: (room,update,status) => watchSupabaseRoom(client,room.code,room.id,room.viewer,update,status,observe(room.code)),
+    watch: (room,update,status,closed) => watchSupabaseRoom(client,room.code,room.id,room.viewer,update,status,observe(room.code),closed),
   };
 }
 

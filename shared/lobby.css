@@ -57,3 +57,7 @@
 }
 .lobby-display summary { margin-bottom: .55rem; }
 .lobby-display .button { margin-top: .5rem; }
+
+.directory-room div { min-width:0; overflow-wrap:anywhere; }
+.directory-room small { display:block; color:var(--muted); }
+.directory-room .button { flex:none; }

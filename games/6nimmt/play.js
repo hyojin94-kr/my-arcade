@@ -2,14 +2,14 @@ import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
-import { bindLayout, bindPreference } from '../../shared/preferences.js';
+import { bindLayout, bindPreference, preferences } from '../../shared/preferences.js';
 import {
   LEVELS, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
 import { accent, cardBody, createPresenter } from './presentation.js';
 import { autoInput, dealRows, latestReplay, penaltyHistory } from './match-events.js';
-import { clockOptions, phaseKey, roundOptions } from '../../shared/play-settings.js';
+import { animationSpeed, clockOptions, phaseKey, roundOptions } from '../../shared/play-settings.js';
 import { gameAudio } from '../../shared/audio.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
@@ -23,7 +23,18 @@ const code = params.get('code')?.toUpperCase();
 const local = !params.has('code');
 const button = (label, action, extra = '') =>
   `<button class="button primary" type="button" data-action="${action}" ${extra}>${label}</button>`;
-const speed = () => Number($('speed').value);
+const gameMode=()=>local ? $('local-clock-mode').value : roomSettings?.clockMode;
+const speed=()=>animationSpeed(gameMode(),Number($('speed').value));
+const realtimeClock=()=>!local && ['timer','hardcore'].includes(gameMode());
+
+function syncSpeed() {
+  const locked=['timer','hardcore'].includes(gameMode());
+  if (locked) $('speed').value=String(speed());
+  else if ($('speed').disabled) $('speed').value=String(preferences().speed);
+  $('speed').disabled=locked;
+  $('fixed-speed').hidden=!locked;
+  if (locked) $('fixed-speed').textContent=gameMode()==='hardcore' ? '하드코어 · 빠른 속도' : '타이머 · 보통 속도';
+}
 const dialog = $('replay-dialog');
 const tools = $('game-tools');
 $('open-tools').onclick = $('compact-tools').onclick = () => tools.showModal();
@@ -52,6 +63,7 @@ let latest;
 let displayed;
 let cursor = 0;
 let rendering;
+let liveControlKey;
 let replay;
 let disclosedRound = 0;
 let localClock;
@@ -135,6 +147,7 @@ function startOffline() {
     };
   });
   offlineMatch = createMatch('local', players, { manual:true, totalRounds:Number($('local-rounds').value) });
+  syncSpeed();
   $('setup').hidden = true;
   $('game').hidden = false;
   $('reset').hidden = false;
@@ -185,6 +198,10 @@ function drawGuide(view, count) {
     else {
       forecast = `<span>현재 보드 기준 · ${advice.card}번 → ${advice.row+1}번 줄${advice.penalty ? ` · ${advice.penalty}점 위험` : ''}</span>`;
       const slot = board.children[advice.row]?.querySelector(`[data-slot="${advice.slot}"]`);
+      if ($('game').classList.contains('motion-input')) {
+        guide.innerHTML=forecast;
+        return;
+      }
       slot?.classList.add('prediction-slot');
       if (slot?.classList.contains('empty')) slot.innerHTML = `<small class="prediction-ghost" aria-hidden="true">${advice.card}</small>`;
     }
@@ -193,6 +210,8 @@ function drawGuide(view, count) {
 }
 
 function paint(view) {
+  liveControlKey=undefined;
+  $('game').classList.remove('motion-input');
   $('round').textContent = turnLabel(view);
   presenter.draw({ ...view, present }, cursor, {
     allowTake: view.phase === 'take' && view.pending.seat === view.own?.seat && !view.substitutes?.[view.own.seat] && !running,
@@ -244,13 +263,13 @@ function inputLocked() {
 }
 
 function paintClock() {
-  if (!local && rendering && latest?.deadline != null && serverNow() >= latest.opensAt) {
+  if (!local && !realtimeClock() && rendering && latest?.deadline != null && serverNow() >= latest.opensAt) {
     // A delayed animation yields to an already open server input window.
     settle();
     return;
   }
   const clock = local ? localClock : latest;
-  const visible = clock?.deadline != null && ['pick','take','round-end'].includes(latest?.phase) && !rendering;
+  const visible = clock?.deadline != null && ['pick','take','round-end'].includes(latest?.phase) && (!rendering || canPickThroughMotion());
   $('countdown').hidden = !visible;
   if (visible) {
     const now = local ? Date.now() : serverNow();
@@ -361,6 +380,28 @@ function paintActions(view) {
   if ($('results-lobby')) $('results-lobby').href = $('lobby-link').href;
 }
 
+function canPickThroughMotion() {
+  return realtimeClock() && rendering && latest?.phase==='pick';
+}
+
+function showTurnDuringMotion() {
+  const active=Boolean(canPickThroughMotion());
+  $('game').classList.toggle('motion-input',active);
+  if (!active) {
+    liveControlKey=undefined;
+    return false;
+  }
+  const key=`${latest.round}:${latest.own?.pick}:${latest.picked.join(',')}:${latest.substitutes ?? ''}`;
+  if (key!==liveControlKey) {
+    liveControlKey=key;
+    $('round').textContent=turnLabel(latest);
+    paintActions(latest);
+    drawGuide(latest,cursor);
+  }
+  paintClock();
+  return true;
+}
+
 async function accept(view) {
   if (latest && latest.id !== view.id) resetDisplay();
   if (!latest) {
@@ -371,7 +412,14 @@ async function accept(view) {
     return;
   }
   latest = view;
-  if (rendering) return;
+  if (realtimeClock() && view.phase==='take' && view.pending.seat===view.own?.seat) {
+    settle();
+    return;
+  }
+  if (rendering) {
+    showTurnDuringMotion();
+    return;
+  }
   if (document.hidden) {
     settle();
     return;
@@ -387,26 +435,31 @@ async function accept(view) {
     const newDeck = event && turnNumber(round) === 1 && latest.events[cursor-1]?.round !== round;
     const stage = { ...latest, present, phase:'placing', round, reveal,
       rows:newDeck ? dealRows(latest,round) ?? displayed.rows : displayed.rows, scores:displayed.scores };
-    $('round').textContent = turnLabel(stage);
-    $('countdown').hidden = true;
-    paintActions(stage);
+    if (realtimeClock() && latest.round-round>1) { settle(); return; }
+    if (!showTurnDuringMotion()) {
+      $('round').textContent = turnLabel(stage);
+      $('countdown').hidden = true;
+      paintActions(stage);
+    }
     presenter.draw(stage,cursor);
     if (round !== disclosedRound) {
-      drawGuide(null,cursor);
+      if (!canPickThroughMotion()) {
+        drawGuide(null,cursor);
+        paintPhase('reveal');
+      }
       disclosedRound = round;
-      paintPhase('reveal');
       await presenter.disclose(stage,cursor,signal);
       if (signal.aborted) return;
-      paintPhase('placing');
+      if (!canPickThroughMotion()) paintPhase('placing');
     }
-    drawGuide(stage,cursor);
+    if (!canPickThroughMotion()) drawGuide(stage,cursor);
     if (!event) continue;
     updateStatus(stage,event);
     await presenter.place(stage,event,cursor,signal);
     if (signal.aborted) return;
     cursor++;
     displayed = { ...stage, rows:event.rows, scores:event.scores };
-    drawGuide(displayed,cursor);
+    if (!canPickThroughMotion()) drawGuide(displayed,cursor);
   }
   rendering = undefined;
   const ended = displayed.phase !== 'end' && latest.phase === 'end';
@@ -455,6 +508,15 @@ dialog.addEventListener('close',() => {
   if (latest && !rendering) paint(latest);
 });
 
+function leaveClosed() {
+  withdrawing=true;
+  clearTimeout(pulseTimer);
+  rendering?.abort();
+  channelStop?.();
+  gameReactions.close();
+  location.replace(`../../lobby.html?game=6nimmt&mode=${readMode(params)}&closed=1`);
+}
+
 function apply(room) {
   if (room.game !== '6nimmt') return errorText('이 방은 다른 게임에 속합니다.');
   if (room.revision < revision) return;
@@ -464,11 +526,13 @@ function apply(room) {
   }
   gameReactions.update(backend,room);
   roomSettings = room.settings;
+  syncSpeed();
   if (room.match.serverNow != null && (!serverClock || room.match.serverNow >= serverClock.now)) {
     serverClock = { now:room.match.serverNow, observed:performance.now() };
   }
   $('game').hidden = false;
-  $('withdraw').hidden = !roomSettings.replaceMissing || room.status !== 'playing';
+  $('withdraw').hidden = room.status !== 'playing';
+  $('close-room').hidden = room.host!==room.viewer;
   if (room.revision === revision && latest) {
     if (room.match.serverNow >= (latest.serverNow ?? 0)) {
       latest = { ...latest, nextLease:room.match.nextLease, ownLease:room.match.ownLease, serverNow:room.match.serverNow };
@@ -485,8 +549,9 @@ function apply(room) {
 
 async function perform(event) {
   const control = event.target.closest('[data-action]');
-  if (!control || control.disabled || !latest || rendering || running) return;
+  if (!control || control.disabled || !latest || running) return;
   const action = control.dataset.action;
+  if (rendering && !(canPickThroughMotion() && ['select','pick'].includes(action))) return;
   errorText('');
   if (action === 'hand') {
     handed = true;
@@ -546,6 +611,12 @@ async function perform(event) {
 
 $('action').addEventListener('click', perform);
 $('board').addEventListener('click', perform);
+$('local-clock-mode').onchange=()=>{
+  const mode=gameMode();
+  $('local-time').value=mode==='hardcore' ? 10 : mode==='normal' ? 0 : Number($('local-time').value) || 20;
+  $('local-time').disabled=mode==='hardcore';
+};
+$('local-time').onchange=()=>{ $('local-clock-mode').value=Number($('local-time').value) ? 'timer' : 'normal'; };
 $('mode').addEventListener('change', setupFields);
 $('setup-form').addEventListener('submit', event => { event.preventDefault(); startOffline(); });
 $('reset').addEventListener('click', () => {
@@ -572,21 +643,26 @@ if (local) {
     if (!await backend.profile()) throw new Error('대기실에서 먼저 방에 참가하세요.');
     const current = await backend.snapshot(code, true);
     apply(current);
-    refresh = reconcile(() => backend.snapshot(code, true), apply, error => errorText(error.message));
+    refresh = reconcile(() => backend.snapshot(code,true),apply,error=>{
+      if (error.code==='PT410') leaveClosed(); else errorText(error.message);
+    },()=>!withdrawing);
     channelStop = backend.watch(current, refresh, (connected, members) => {
       present = connected ? members : null;
       info(mode === 'mock' ? 'Mock 온라인 경기' : connected ? '온라인 · 실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.');
       if (latest && !rendering) presenter.drawScores({ ...latest, present });
-    });
+    },leaveClosed);
     if (roomSettings?.replaceMissing) pulse();
     window.addEventListener('pagehide', event => { if (!event.persisted) { channelStop(); gameReactions.close(); } });
   } catch (error) {
-    errorText(error.message);
+    if (error.code==='PT410') leaveClosed(); else errorText(error.message);
   }
 }
 
 $('withdraw').onclick = async () => {
-  if (!latest || !confirm('경기에서 나가면 NPC가 좌석을 이어받습니다. 다시 접속할 수 있습니다.')) return;
+  if (!latest || !confirm(roomSettings.replaceMissing
+    ? '경기에서 나가면 NPC가 좌석을 이어받습니다. 다시 접속할 수 있습니다.'
+    : '이 화면에서 나갈까요? 같은 좌석으로 다시 접속할 수 있습니다.')) return;
+  if (!roomSettings.replaceMissing) return location.assign($('lobby-link').href);
   withdrawing = true;
   clearTimeout(pulseTimer);
   try {
@@ -596,6 +672,18 @@ $('withdraw').onclick = async () => {
     withdrawing = false;
     errorText(error.message);
     schedulePulse();
+  }
+};
+
+$('close-room').onclick=async()=>{
+  if (!latest || withdrawing || !confirm('방을 폐쇄하면 모든 참가자의 경기가 종료됩니다. 폐쇄할까요?')) return;
+  $('close-room').disabled=true;
+  try {
+    await backend.command('close',code,{confirmation:code});
+    leaveClosed();
+  } catch (error) {
+    $('close-room').disabled=false;
+    errorText(error.message);
   }
 };
 

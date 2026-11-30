@@ -29,6 +29,8 @@
     <section class="panel stack" id="entry" aria-label="방 접속" hidden>
       <label class="field" for="nickname">닉네임<input id="nickname" maxlength="16" autocomplete="off" placeholder="닉네임 입력"></label>
       <label class="field" for="game-select">게임<select id="game-select"></select></label>
+      <label class="field" for="room-name">새 방 이름<input id="room-name" maxlength="30" placeholder="비워 두면 닉네임으로 이름을 정합니다"></label>
+      <label class="lease-option"><input type="checkbox" id="room-listed"> 공개 방 목록에 표시</label>
       <div class="entry-actions">
         <button class="button primary" id="create" type="button">방 만들기</button>
         <form id="join-form">
@@ -36,6 +38,11 @@
           <button class="button secondary" type="submit">참가</button>
         </form>
       </div>
+    </section>
+    <section class="panel stack" id="directory" aria-labelledby="directory-title" hidden>
+      <div class="room-heading"><h2 id="directory-title">활성 방</h2><button class="button secondary" id="directory-refresh" type="button">새로고침</button></div>
+      <p id="directory-status" class="muted" role="status"></p>
+      <ul id="directory-rooms" class="members"></ul>
     </section>
     <section class="panel stack" id="room" aria-label="게임방" hidden></section>
     <details class="panel lobby-display">

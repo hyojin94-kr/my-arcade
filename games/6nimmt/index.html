@@ -30,6 +30,9 @@
             <option value="single">싱글 플레이 · 1인 + NPC 5명</option>
           </select>
         </label>
+        <label class="field">게임 모드
+          <select id="local-clock-mode"><option value="normal">일반</option><option value="timer">타이머</option><option value="hardcore">하드코어</option></select>
+        </label>
         <label class="field">카드 · 줄 선택 제한시간
           <select id="local-time"></select>
         </label>
@@ -89,6 +92,7 @@
       <label class="field">배치 속도
         <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
       </label>
+      <p id="fixed-speed" class="muted" hidden></p>
       <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
       <label class="sound"><input id="predict" type="checkbox" checked> 배치 예상</label>
       <label class="sound"><input id="show-reactions" type="checkbox" checked> 감정표현 표시</label>
@@ -96,6 +100,7 @@
       <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
       <details id="penalty-panel" class="panel" hidden><summary>턴별 벌점 기록</summary><ol id="penalty-log"></ol></details>
       <details id="round-log" class="panel" hidden><summary>라운드별 점수표</summary><div id="round-tables"></div></details>
+      <button class="button secondary" id="close-room" type="button" hidden>방 폐쇄</button>
       <button class="button secondary" id="withdraw" type="button" hidden>경기에서 나가기</button>
       <button class="button secondary" id="reset" type="button" hidden>새 게임 설정</button>
       <nav class="compact-links actions" aria-label="게임 이동"><a class="button secondary" href="../../">게임 목록</a><a class="button secondary" id="tools-lobby-link" href="../../lobby.html?game=6nimmt">대기실</a></nav>
