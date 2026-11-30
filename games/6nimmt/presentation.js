@@ -1,12 +1,14 @@
 import { bull, dealNumber, rowScore } from './rules.js';
+import { pointsForDeal } from './variants.js';
 import { effect } from './effects.js';
 import { escapeHtml } from '../../shared/dom.js';
 
 const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 export const accent = seat => colors[seat] ? `style="--accent:${colors[seat]}"` : '';
-export const cardBody = number => `<b>${number}</b><span>🐂 ${bull(number)}</span>`;
+export const cardBody = (number,point=bull(number)) => `<b>${number}</b><span>🐂 ${point}</span>`;
+export const cardTone = points => points>=7 ? 7 : points>=5 ? 5 : points>=3 ? 3 : points;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const cardStyle = (card, seat, viewer) => `data-penalty="${bull(card)}" ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
+const cardStyle = (points, seat, viewer) => `data-penalty="${cardTone(points)}" ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
 
 function delay(ms, signal) {
   if (signal.aborted) return Promise.resolve();
@@ -91,15 +93,21 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
   function drawBoard(view, count, { allowTake = false, fresh, emptyRow } = {}) {
     const owners = new Map(view.events.slice(0,count).filter(event=>dealNumber(event.round)===dealNumber(view.round)).map(event => [event.card, event.seat]));
     const viewer = view.viewerSeat ?? view.own?.seat;
+    const capacity=view.rules?.capacity ?? 5;
+    const penalties=pointsForDeal(view,dealNumber(view.round)-1);
+    board.style.setProperty('--board-rows',view.rows.length);
+    board.style.setProperty('--row-capacity',capacity);
+    board.classList.toggle('dense-board',view.rows.length>4 || capacity>5);
     board.innerHTML = view.rows.map((row, index) => {
       const shown = index === emptyRow ? [] : row;
       const controls = allowTake ? `<button class="button take" type="button" data-action="take" data-row="${index}"
-        aria-label="${index + 1}줄 가져가기, ${rowScore(row)}점">${rowScore(row)}점</button>` : '';
-      return `<div class="row ${shown.length === 5 ? 'row-risk' : ''}" data-row-index="${index}"><span class="row-label">${index + 1}줄<small>${rowScore(shown)}점</small></span>
-        ${Array.from({ length: 5 }, (_, slot) => {
+        aria-label="${index + 1}줄 가져가기, ${rowScore(row,penalties)}점">${rowScore(row,penalties)}점</button>` : '';
+      return `<div class="row ${shown.length >= capacity ? 'row-risk' : ''}" data-row-index="${index}"><span class="row-label">${index + 1}줄<small>${rowScore(shown,penalties)}점</small></span>
+        ${Array.from({ length:capacity }, (_, slot) => {
           const card = shown[slot];
           if (card === undefined) return `<div class="empty" data-slot="${slot}" aria-hidden="true">·</div>`;
-          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(card,owners.get(card),viewer)}>${cardBody(card)}</div>`;
+          const point=penalties?.[card] ?? bull(card);
+          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(point,owners.get(card),viewer)}>${cardBody(card,point)}</div>`;
         }).join('')}${controls}</div>`;
     }).join('');
   }
@@ -110,12 +118,12 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const remaining = view.reveal.filter(entry => !moved.has(entry.seat));
     if (masked) remaining.sort((a,b) => a.seat - b.seat);
     reveal.hidden = !remaining.length;
-    reveal.innerHTML = remaining.map(({ card, seat }) => `
+    reveal.innerHTML = remaining.map(({ card,seat,points=bull(card) }) => `
       <div class="revealed" data-seat="${seat}" ${seat === viewer ? 'data-own="true"' : ''} ${accent(seat)}>
         <span>${escapeHtml(view.players[seat].name)}${seat === viewer ? ' <small class="own-tag">내 카드</small>' : ''}</span>
         ${masked ? '' : orderBadge(view,seat)}
         <div class="card-turn ${masked && seat !== viewer ? 'face-down' : ''}">
-          <div class="card card-front" ${cardStyle(card,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card)}</div>
+          <div class="card card-front" ${cardStyle(points,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card,points)}</div>
           ${masked && seat !== viewer ? '<div class="card card-back" aria-hidden="true"></div>' : ''}
         </div>
       </div>`).join('');

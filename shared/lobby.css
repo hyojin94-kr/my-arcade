@@ -61,3 +61,7 @@
 .directory-room div { min-width:0; overflow-wrap:anywhere; }
 .directory-room small { display:block; color:var(--muted); }
 .directory-room .button { flex:none; }
+
+.house-controls > :not(summary) { margin-block-start:8px; }
+.house-controls fieldset { border:0; padding:0; min-width:0; }
+.house-controls fieldset:disabled { opacity:.65; }

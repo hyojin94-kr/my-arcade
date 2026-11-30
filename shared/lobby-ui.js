@@ -1,3 +1,4 @@
+import { describeRules,setupHouseControls } from './house-settings.js';
 import { bindLayout } from './preferences.js';
 import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
@@ -7,7 +8,7 @@ import { getAdminSupabase, hasAdminSession, rpc } from './supabase.js';
 import { reconcile } from './realtime.js';
 import { cleanRoomName, ROOM_CODE } from './lobby-rules.js';
 import { clockModes, clockOptions, leaseOptions, roundOptions } from './play-settings.js';
-import { LEVELS } from '../games/6nimmt/rules.js';
+import { LEVELS, npcLevel } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
 const $ = id => document.getElementById(id);
@@ -28,6 +29,7 @@ let finishTimer;
 let maintainedMatch;
 let directoryVersion=0;
 let directoryAdmin;
+const newRules=setupHouseControls($('create-house'),null);
 
 const fail = message => {
   $('error').textContent = message;
@@ -113,7 +115,7 @@ function renderNpcFields() {
   $('npc-settings').innerHTML = npcs.map((npc, i) => `
     <div class="npc-fields">
       <label class="field">NPC ${i + 1} 이름<input data-name="${i}" maxlength="16" required value="${escapeHtml(npc.name)}"></label>
-      <label class="field">난이도<select data-level="${i}">${options(Object.entries(LEVELS), npc.level)}</select></label>
+      <label class="field">난이도<select data-level="${i}">${options(Object.entries(LEVELS), npcLevel(npc.level))}</select></label>
     </div>`).join('');
 }
 
@@ -135,11 +137,12 @@ function render() {
     <div class="room-heading"><div><h2>${escapeHtml(room.roomName ?? game.name)}</h2><p id="room-state" class="muted" role="status"></p></div><strong class="room-code">${code}</strong></div>
     <div class="actions"><button id="invite" class="button secondary" type="button">초대 링크 복사</button></div>
     <input id="invite-fallback" aria-label="초대 링크" readonly value="${escapeHtml(invite.href)}" hidden>
+    <p class="muted">${escapeHtml(describeRules(settings.rules))}</p>
     <p class="muted">${clockModes[modeFor(settings)]}${settings.selectionSeconds ? ' · '+settings.selectionSeconds+'초' : ''} · ${settings.roundCount ?? 1}라운드</p>
     <h3>참가자 ${members.length} / ${settings.humans}</h3>
     <ul class="members">
       ${members.map(member => `<li><strong>${escapeHtml(member.name)}${member.id === viewer ? ' (나)' : ''}</strong><span class="${member.ready ? 'ready' : ''}">${member.id === host ? '방장 · ' : ''}${waiting ? member.ready ? '준비 완료' : '준비 전' : '참가'}<span data-presence="${escapeHtml(member.id)}"></span></span></li>`).join('')}
-      ${settings.npcs.map(npc => `<li><strong>${escapeHtml(npc.name)}</strong><span>NPC · ${LEVELS[npc.level]}</span></li>`).join('')}
+      ${settings.npcs.map(npc => `<li><strong>${escapeHtml(npc.name)}</strong><span>NPC · ${LEVELS[npcLevel(npc.level)]}</span></li>`).join('')}
     </ul>
     ${waiting && isHost ? `
       <form id="room-settings" class="settings stack">
@@ -154,6 +157,7 @@ function render() {
         </div>
         <label class="lease-option"><input id="replace-missing" type="checkbox" ${(draft ?? settings).replaceMissing ? 'checked' : ''}> 이탈 좌석 NPC 자동 대체</label>
         <div id="npc-settings"></div>
+        <details id="settings-house" class="house-controls panel"></details>
         <div class="actions"><button class="button secondary" type="submit">설정 저장</button></div>
       </form>` : ''}
     <div class="actions">
@@ -175,10 +179,10 @@ function render() {
     }
   };
   if (waiting) {
-    $('ready').onclick = () => command('ready', { ready: !self.ready });
+    $('ready').onclick = () => command('ready', { ready: !self.ready,protocol:2 });
     $('leave').onclick = () => command('leave');
   }
-  if ($('start')) $('start').onclick = () => command('start');
+  if ($('start')) $('start').onclick = () => command('start',{protocol:2});
   if ($('rematch')) $('rematch').onclick = () => command('rematch');
   if ($('room-settings')) bindSettings(settings, members.length);
 }
@@ -241,6 +245,11 @@ function bindSettings(settings, members) {
     changed();
   };
   syncClock();
+  setupHouseControls($('settings-house'),(draft ?? settings).rules,rules=>{
+    draft ??=structuredClone(settings);
+    draft.rules=rules;
+    changed();
+  });
   $('room-settings').onsubmit = event => {
     event.preventDefault();
     command('settings', { ...(draft ?? settings),clockMode:modeFor(draft ?? settings) });
@@ -339,9 +348,11 @@ async function enter(action, invitedCode = null) {
   const code = invitedCode?.trim().toUpperCase();
   if (action === 'join' && !ROOM_CODE.test(code ?? '')) throw new Error('초대 코드는 영문과 숫자 6자리입니다.');
   const nickname=cleanNickname($('nickname').value);
-  const payload={ game:$('game-select').value };
+  const payload={ game:$('game-select').value,protocol:2 };
   if (action==='create') Object.assign(payload,{
     roomName:cleanRoomName($('room-name').value,nickname),listed:$('room-listed').checked,
+    rules:payload.game==='6nimmt' ? newRules() : null,
+    clockMode:$('room-preset').value,selectionSeconds:$('room-preset').value==='timer' ? 20 : 0,
   });
   await backend.nickname(nickname);
   const next = await backend.command(action, code ?? null, payload);

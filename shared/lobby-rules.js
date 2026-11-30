@@ -1,4 +1,6 @@
 import { cleanNickname } from './auth.js';
+import { normalizeRules } from '../games/6nimmt/variants.js';
+import { LEVELS } from '../games/6nimmt/npc.js';
 import { clockModes, clockOptions, leaseOptions, roundOptions } from './play-settings.js';
 
 export const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -29,8 +31,9 @@ export function cleanSettings(settings) {
   if (!roundOptions.includes(roundCount) || !clockOptions.includes(selectionSeconds) || typeof replaceMissing !== 'boolean' || !leaseOptions.includes(reconnectSeconds)) {
     throw new Error('제한시간 또는 재접속 유예시간을 확인하세요.');
   }
-  return { humans, roundCount, selectionSeconds, ...(clockMode===undefined ? {} : {clockMode}), replaceMissing, reconnectSeconds, npcs: npcs.map(npc => {
-    if (!['easy', 'normal', 'hard'].includes(npc.level)) throw new Error('지원하지 않는 NPC 난이도입니다.');
+  const rules=normalizeRules(settings.rules);
+  return { ...(rules ? {rules,houseRulesEnabled:true} : {}),humans, roundCount, selectionSeconds, ...(clockMode===undefined ? {} : {clockMode}), replaceMissing, reconnectSeconds, npcs: npcs.map(npc => {
+    if (!Object.hasOwn(LEVELS,npc.level) && !['easy','normal','hard'].includes(npc.level)) throw new Error('지원하지 않는 NPC 난이도입니다.');
     return { name: cleanNickname(npc.name), level: npc.level };
   }) };
 }

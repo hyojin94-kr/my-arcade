@@ -76,7 +76,7 @@ export function createMockBackend() {
       do { code = roomCode(); } while (rooms[code]);
       room = rooms[code] = {
         id: crypto.randomUUID(), code, game: payload.game, host: profile.id,
-        status: 'waiting', members: [], settings: cleanSettings(DEFAULT_SETTINGS),
+        status: 'waiting', members: [], settings:cleanSettings({...DEFAULT_SETTINGS,rules:payload.rules,clockMode:payload.clockMode,selectionSeconds:payload.selectionSeconds}),
         roomName:cleanRoomName(payload.roomName ?? '',profile.nickname),listed:payload.listed === true,
         revision: 0, updated: Date.now(), match: null,
       };
@@ -140,7 +140,7 @@ export function createMockBackend() {
             ...room.members.map(entry => ({ id: entry.id, name: entry.name, level: 'human' })),
             ...room.settings.npcs.map((npc, index) => ({ ...npc, id: `npc-${index}` })),
           ];
-          room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1 });
+          room.match = createMatch(crypto.randomUUID(), players, { totalRounds:room.settings.roundCount ?? 1,rules:room.settings.rules });
           const now = Date.now();
           setClock(room.match, null, room.settings.selectionSeconds, now, room.settings.clockMode);
           if (room.settings.replaceMissing) {

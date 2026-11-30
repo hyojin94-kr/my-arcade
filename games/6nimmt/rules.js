@@ -1,84 +1,20 @@
-export const LEVELS = { easy: '쉬움', normal: '보통', hard: '어려움' };
+import { cheapestRow, deck, placeCard, targetRow } from './table.js';
+import { chooseNpcCard } from './npc.js';
+import { normalizeRules, visibleCardPoints } from './variants.js';
+
+export { bull, rowScore, targetRow, cheapestRow, placeCard } from './table.js';
+export { LEVELS, npcLevel, chooseNpcCard } from './npc.js';
+
 export const ROUND_COUNT = 10;
 export const dealNumber = turn => Math.floor((turn-1)/ROUND_COUNT)+1;
 export const turnNumber = turn => (turn-1)%ROUND_COUNT+1;
-export const bull = n => n === 55 ? 7 : n % 11 === 0 ? 5 : n % 10 === 0 ? 3 : n % 5 === 0 ? 2 : 1;
-export const rowScore = row => row.reduce((total, n) => total + bull(n), 0);
-const deck = () => Array.from({ length: 104 }, (_, i) => i + 1);
-
-export function targetRow(rows, card) {
-  let best = -1;
-  for (const [index, row] of rows.entries()) {
-    if (row.at(-1) < card && (best < 0 || row.at(-1) > rows[best].at(-1))) best = index;
-  }
-  return best;
-}
-
-export function cheapestRow(rows) {
-  return rows.reduce((best, row, index) => rowScore(row) < rowScore(rows[best]) ? index : best, 0);
-}
-
-export function placeCard(rows, card, index) {
-  const target = targetRow(rows, card);
-  const taking = target < 0 || rows[index].length === 5;
-  const penalty = taking ? rowScore(rows[index]) : 0;
-  if (taking) rows[index] = [card];
-  else rows[index].push(card);
-  return penalty;
-}
-
-function simulate(rows, card) {
-  const target = targetRow(rows, card);
-  const index = target < 0 ? cheapestRow(rows) : target;
-  return { index, cost: placeCard(rows, card, index) };
-}
-
-export function chooseNpcCard({ hand, level, rows, seen, opponentCount }, random = Math.random) {
-  if (level === 'easy') return hand[Math.floor(random() * hand.length)];
-
-  const excluded = new Set([...seen, ...hand, ...rows.flat()]);
-  const pool = deck().filter(n => !excluded.has(n));
-  const trials = level === 'hard' ? 100 : 0;
-  const samples = Array.from({ length: trials }, () => {
-    const available = pool.slice();
-    return Array.from({ length: Math.min(opponentCount, pool.length) }, () =>
-      available.splice(Math.floor(random() * available.length), 1)[0]);
-  });
-
-  let bestCard = hand[0];
-  let bestScore = Infinity;
-  for (const card of hand) {
-    const current = rows.map(row => row.slice());
-    const { index, cost } = simulate(current, card);
-    let score = cost + (current[index].length === 5 ? .9 : 0);
-    if (trials) {
-      let total = 0;
-      for (const sample of samples) {
-        const trial = rows.map(row => row.slice());
-        for (const other of [...sample, card].sort((a, b) => a - b)) {
-          const result = simulate(trial, other);
-          if (other === card) {
-            total += result.cost;
-            break;
-          }
-        }
-      }
-      score = total / trials + .12 * score;
-    }
-    score += random() * .12;
-    if (score < bestScore) {
-      bestScore = score;
-      bestCard = card;
-    }
-  }
-  return bestCard;
-}
-
-export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1 } = {}) {
+export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1, rules } = {}) {
   if (players.length < 2 || players.length > 6) throw new Error('2~6명이 필요합니다.');
   const match = {
     id, players, manual, totalRounds, round:1, scores:players.map(() => 0), events:[], deals:[],
   };
+  const variant=normalizeRules(rules);
+  if (variant) Object.assign(match,{rules:variant,dealPenalties:[]});
   deal(match,random);
   match.initialRows = match.deals[0];
   return match;
@@ -91,7 +27,11 @@ function deal(match, random) {
     [cards[i],cards[j]] = [cards[j],cards[i]];
   }
   match.hands = match.players.map(() => cards.splice(0,ROUND_COUNT).sort((a,b)=>a-b));
-  match.rows = cards.splice(0,4).map(card=>[card]);
+  match.rows = cards.splice(0,match.rules?.rows ?? 4).map(card=>[card]);
+  if (match.rules?.penaltyMax) {
+    match.penalties=Object.fromEntries(deck().map(card=>[card,1+Math.floor(random()*match.rules.penaltyMax)]));
+    match.dealPenalties.push(visibleCardPoints(match.penalties,match.rows.flat()));
+  }
   match.deals.push(match.rows.map(row=>row.slice()));
   match.seen = [];
   match.queue = [];
@@ -119,11 +59,15 @@ export function markRoundReady(match, id, turn, random = Math.random) {
 function startRound(match, random) {
   match.phase = 'pick';
   match.reveal = [];
-  match.picks = match.players.map((player, seat) => player.level === 'human' ? null :
-    chooseNpcCard({
-      hand: match.hands[seat], level: player.level, rows: match.rows, seen: match.seen,
-      opponentCount: match.players.length - 1,
-    }, random));
+  match.picks = match.players.map((player,seat)=>player.level==='human' ? null : chooseNpcCard(npcView(match,seat,player.level),random));
+}
+
+export function npcView(match,seat,level) {
+  const {hands,rows,seen,players,scores,round,rules,penalties}=match;
+  const hand=hands[seat];
+  return {hand,level,rows,seen,opponentCount:players.length-1,scores,seat,turn:turnNumber(round),capacity:rules?.capacity,
+    penalties:visibleCardPoints(penalties,[...hand,...rows.flat(),...seen]),
+    fallback:rules?.penaltyMax ? (1+rules.penaltyMax)/2 : undefined};
 }
 
 export function submitCard(match, id, round, card, random = Math.random) {
@@ -134,7 +78,7 @@ export function submitCard(match, id, round, card, random = Math.random) {
   if (match.picks.some(n => n === null)) return;
 
   match.hands = match.hands.map((hand, i) => hand.filter(n => n !== match.picks[i]));
-  match.reveal = match.picks.map((card, seat) => ({ card, seat })).sort((a, b) => a.card - b.card);
+  match.reveal = match.picks.map((card, seat) => ({ card,seat,...(match.penalties ? {points:match.penalties[card]} : {}) })).sort((a, b) => a.card - b.card);
   match.queue = match.reveal.slice();
   match.seen.push(...match.picks);
   match.phase = 'reveal';
@@ -145,11 +89,12 @@ function recordPlacement(match, index) {
   const { card, seat } = match.queue.shift();
   const prior = match.rows[index].slice();
   const forced = targetRow(match.rows, card) < 0;
-  const penalty = placeCard(match.rows, card, index);
+  const capacity=match.rules?.capacity ?? 5;
+  const penalty=placeCard(match.rows,card,index,capacity,match.penalties);
   match.scores[seat] += penalty;
   match.events.push({
     seq: match.events.length + 1, round: match.round, card, seat, row: index, penalty,
-    taken: penalty ? prior : null, cause: forced ? 'forced' : penalty ? 'sixth' : null,
+    taken: penalty ? prior : null, cause: forced ? 'forced' : penalty ? (capacity===5 ? 'sixth' : 'overflow') : null,
     rows: match.rows.map(row => row.slice()), scores: match.scores.slice(), reveal: match.reveal,
   });
 }
@@ -163,7 +108,7 @@ export function resolve(match, random = Math.random) {
       match.phase = 'take';
       return;
     }
-    recordPlacement(match, target < 0 ? cheapestRow(match.rows) : target);
+    recordPlacement(match, target < 0 ? cheapestRow(match.rows,match.penalties) : target);
   }
   if (turnNumber(match.round) === ROUND_COUNT) {
     match.phase = dealNumber(match.round) === (match.totalRounds ?? 1) ? 'end' : 'round-end';
@@ -199,6 +144,10 @@ export function matchView(match, viewer) {
   return {
     id, players, round, phase, rows, scores, reveal, events, initialRows: match.initialRows,
     totalRounds:match.totalRounds ?? 1, deals:match.deals, roundReady:match.roundReady,
+    ...(match.rules ? {
+      rules:match.rules,dealPenalties:match.dealPenalties,
+      penalties:visibleCardPoints(match.penalties,[...rows.flat(),...match.seen,...(seat<0?[]:hands[seat])]),
+    } : {}),
     picked: picks.map(value => value !== null),
     pending: phase === 'take' ? queue[0] : null,
     own: seat < 0 ? null : { seat, hand: hands[seat], pick: picks[seat] },
