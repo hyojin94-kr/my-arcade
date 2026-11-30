@@ -30,6 +30,7 @@ export function bindLayout(select, onChange = () => {}) {
   if (!select) return;
   let choice = preferences().layout;
   let previousWidth;
+  let previousHeight;
   let previous;
   const fullscreen = document.getElementById('enter-fullscreen');
   const hint = document.getElementById('landscape-hint');
@@ -38,14 +39,19 @@ export function bindLayout(select, onChange = () => {}) {
   select.value = choice;
   const apply = () => {
     const width = window.innerWidth;
-    const height = window.visualViewport?.height ?? window.innerHeight;
+    const viewport = window.visualViewport;
+    const height = Math.round(viewport?.scale === 1 ? viewport.height : window.innerHeight);
     const mode = layoutFor(choice,{width,height,touch:touch.matches || navigator.maxTouchPoints > 0});
     document.documentElement.dataset.layout = mode;
+    if (mode === 'landscape' && (mode !== previous || height !== previousHeight)) {
+      document.documentElement.style.setProperty('--game-viewport-height',`${height}px`);
+    }
     if (fullscreen) fullscreen.hidden = mode !== 'landscape' || !document.documentElement.requestFullscreen;
     if (hint) hint.hidden = mode !== 'landscape' || width > height && Boolean(document.documentElement.requestFullscreen);
-    if (previous && (mode !== previous || width !== previousWidth)) onChange();
+    if (previous && (mode !== previous || width !== previousWidth || mode === 'landscape' && height !== previousHeight)) onChange();
     previous = mode;
     previousWidth = width;
+    previousHeight = height;
   };
   select.addEventListener('change',() => {
     choice = select.value;
@@ -53,6 +59,7 @@ export function bindLayout(select, onChange = () => {}) {
     apply();
   });
   addEventListener('resize',apply);
+  document.addEventListener('fullscreenchange',apply);
   window.visualViewport?.addEventListener('resize',apply);
   touch.addEventListener?.('change',apply);
   if (fullscreen) fullscreen.addEventListener('click',async () => {

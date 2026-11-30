@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#090d16">
   <title>젝스님트 DELUXE · MY ARCADE</title>
   <link rel="stylesheet" href="../../shared/arcade.css">
@@ -44,25 +44,31 @@
     </section>
     <section id="game" class="stack" aria-label="게임 테이블" hidden>
       <div class="table-header">
+        <span class="compact-title">젝스님트 <strong>DELUXE</strong></span>
         <h2 id="round"></h2>
+        <span id="phase-status" class="compact-phase"></span>
         <p id="status" role="status" hidden></p>
+        <button type="button" class="button secondary" id="compact-tools">설정</button>
       </div>
       <div class="play-grid">
-        <div class="table-stage">
-          <div id="scores" class="scores"></div>
-          <div id="board" class="board"></div>
-          <div id="reveal" class="reveal" hidden></div>
-        </div>
+        <div id="scores" class="scores"></div>
+        <div id="board" class="board"></div>
         <div class="play-console">
-          <div id="player-guide" class="player-guide" aria-live="polite" hidden></div>
-          <div id="countdown" class="countdown" hidden>
-            <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
+          <div class="play-content">
+            <div id="reveal" class="reveal" hidden></div>
+            <div class="play-meta">
+              <div id="player-guide" class="player-guide" aria-live="polite" hidden></div>
+              <div id="countdown" class="countdown" hidden>
+                <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
+              </div>
+            </div>
+            <div id="action" class="panel stack"></div>
           </div>
-          <div id="action" class="panel stack"></div>
-          <details id="reaction-panel" class="reaction-panel" hidden><summary>감정표현</summary>
-            <div class="reaction-buttons" id="reaction-buttons"></div>
+          <div id="reaction-panel" class="reaction-panel" hidden>
+            <button class="reaction-toggle" id="reaction-toggle" type="button" aria-expanded="false" aria-controls="reaction-buttons">감정표현</button>
+            <div class="reaction-buttons" id="reaction-buttons" role="group" aria-label="감정표현"></div>
             <p id="reaction-status" class="muted" role="status"></p>
-          </details>
+          </div>
         </div>
       </div>
     </section>
@@ -92,6 +98,7 @@
       <details id="round-log" class="panel" hidden><summary>라운드별 점수표</summary><div id="round-tables"></div></details>
       <button class="button secondary" id="withdraw" type="button" hidden>경기에서 나가기</button>
       <button class="button secondary" id="reset" type="button" hidden>새 게임 설정</button>
+      <nav class="compact-links actions" aria-label="게임 이동"><a class="button secondary" href="../../">게임 목록</a><a class="button secondary" id="tools-lobby-link" href="../../lobby.html?game=6nimmt">대기실</a></nav>
     </div>
   </dialog>
   <dialog id="replay-dialog" aria-labelledby="replay-title">
