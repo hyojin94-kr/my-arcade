@@ -4,7 +4,7 @@ import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/preferences.js';
 import {
-  LEVELS, ROUND_COUNT, bull, dealNumber, turnNumber, createMatch, submitCard, submitRow,
+  LEVELS, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
 import { accent, cardBody, createPresenter } from './presentation.js';
@@ -26,7 +26,7 @@ const button = (label, action, extra = '') =>
 const speed = () => Number($('speed').value);
 const dialog = $('replay-dialog');
 const tools = $('game-tools');
-$('open-tools').onclick = () => tools.showModal();
+$('open-tools').onclick = $('compact-tools').onclick = () => tools.showModal();
 bindPreference('speed','speed');
 bindPreference('sound','sound');
 bindPreference('show-reactions','reactions');
@@ -34,6 +34,11 @@ const gameReactions = bindGameReactions({
   panel:$('reaction-panel'), buttons:$('reaction-buttons'), status:$('reaction-status'),
   scores:$('scores'), enabled:$('show-reactions'),
 });
+const reactionToggle = $('reaction-toggle');
+reactionToggle.onclick = () => {
+  const expanded = reactionToggle.getAttribute('aria-expanded') === 'true';
+  reactionToggle.setAttribute('aria-expanded', String(!expanded));
+};
 bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); });
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
@@ -169,14 +174,14 @@ function drawGuide(view, count) {
   const advice = view && cardAdvice(view,count,selected);
   guide.hidden = !advice || (advice.rank == null && !$('predict').checked);
   if (guide.hidden) return;
-  const order = advice.rank == null ? '' : `<strong>내 카드 ${advice.card}번 · ${advice.total}장 중 ${advice.rank}번째</strong>`;
-  const rank = advice.remaining == null ? '' : `<span>배치까지 ${advice.remaining}장 남음</span>`;
+  const order = advice.rank == null ? '' : `<strong>내 카드 ${advice.card}번 · ${advice.rank}/${advice.total}번째</strong>`;
+  const rank = advice.remaining == null ? '' : `<span>${advice.remaining}장 남음</span>`;
   let forecast = '';
   if (advice.landed != null) {
     forecast = `<span>내 카드가 ${advice.landed+1}번 줄에 놓였습니다.</span>`;
   } else if ($('predict').checked) {
     if (advice.waiting) forecast = '<span>선행 카드의 줄 선택 후 예상 위치 갱신</span>';
-    else if (advice.forced) forecast = '<span>현재 보드 기준 · 강제 줄 선택 예상</span>';
+    else if (advice.forced) forecast = '<span class="forced-forecast">현재 보드 기준 · 강제 줄 선택 예상</span>';
     else {
       forecast = `<span>현재 보드 기준 · ${advice.card}번 → ${advice.row+1}번 줄${advice.penalty ? ` · ${advice.penalty}점 위험` : ''}</span>`;
       const slot = board.children[advice.row]?.querySelector(`[data-slot="${advice.slot}"]`);
@@ -259,7 +264,7 @@ function paintClock() {
   }
   const pick = $('confirm-pick');
   if (pick) pick.disabled = selected === null || running || inputLocked();
-  for (const button of $('board').querySelectorAll('.take')) button.disabled = running || inputLocked();
+  for (const button of $('game').querySelectorAll('[data-action="take"]')) button.disabled = running || inputLocked();
 }
 
 function schedulePulse(backoff = 0) {
@@ -293,8 +298,19 @@ async function pulse() {
   }
 }
 
+const phaseLabels = {
+  pick:'카드 선택', reveal:'카드 공개', placing:'카드 배치', take:'줄 선택',
+  next:'턴 종료', 'round-end':'라운드 결과', end:'경기 결과',
+};
+
+function paintPhase(phase) {
+  $('game').dataset.phase = phase;
+  $('phase-status').textContent = phaseLabels[phase];
+}
+
 function paintActions(view) {
   const { phase, own, pending, players, picked, handoff } = view;
+  paintPhase(phase);
   const ownName = own ? escapeHtml(players[own.seat].name) : '';
   let content;
   switch (phase) {
@@ -316,11 +332,12 @@ function paintActions(view) {
       content = '<p>카드를 공개하고 있습니다…</p>';
       break;
     case 'placing':
-      content = '<p>카드를 순서대로 배치하고 있습니다…</p>';
+      content = '<p class="phase-note">카드를 순서대로 배치하고 있습니다…</p>';
       break;
     case 'take':
       content = pending.seat === own?.seat && !view.substitutes?.[own?.seat]
-        ? '<h3>가져갈 줄을 선택하세요</h3><p>모든 줄 끝보다 작은 카드입니다. 테이블에서 벌점 버튼을 누르세요.</p>'
+        ? `<h3 class="take-on-board">가져갈 줄을 선택하세요</h3><p class="take-on-board">모든 줄 끝보다 작은 카드입니다. 테이블에서 벌점 버튼을 누르세요.</p>
+          <div class="row-choices" role="group" aria-label="가져갈 줄 선택">${view.rows.map((row,index) => button(`${index+1}줄 · ${rowScore(row)}점`,'take',`data-row="${index}"`)).join('')}</div>`
         : `<p>${escapeHtml(players[pending.seat].name)}님의 줄 선택을 기다리고 있습니다.</p>`;
       break;
     case 'next':
@@ -377,8 +394,10 @@ async function accept(view) {
     if (round !== disclosedRound) {
       drawGuide(null,cursor);
       disclosedRound = round;
+      paintPhase('reveal');
       await presenter.disclose(stage,cursor,signal);
       if (signal.aborted) return;
+      paintPhase('placing');
     }
     drawGuide(stage,cursor);
     if (!event) continue;
@@ -546,7 +565,7 @@ if (local) {
   $('reset').hidden = true;
   const mode = readMode(params);
   const waitingRoom = roomLink('../../lobby.html', { code, game: '6nimmt' }, mode);
-  $('lobby-link').href = waitingRoom;
+  $('lobby-link').href = $('tools-lobby-link').href = waitingRoom;
   try {
     if (!ROOM_CODE.test(code)) throw new Error('초대 코드가 올바르지 않습니다.');
     backend = await lobbyBackend(mode);

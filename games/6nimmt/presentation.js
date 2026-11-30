@@ -51,7 +51,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       const connected = showState && view.present && player.level === 'human' ? view.present.includes(player.id) : null;
       const indicator = connected == null ? '' :
         `<span class="seat-online ${connected ? 'connected' : 'disconnected'}" role="img" aria-label="${connected ? '연결됨' : '연결 끊김'}" title="${connected ? '연결됨' : '연결 끊김'}"></span>`;
-      return `<div class="score" data-seat="${seat}" ${accent(seat)}>${indicator}${escapeHtml(player.name)}
+      return `<div class="score" data-seat="${seat}" ${accent(seat)}><span class="score-name">${indicator}<span title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</span></span>
         <b>${view.scores[seat]}점</b>${label ? `<small class="seat-state ${status}">${label}</small>` : ''}</div>`;
     });
     const split = Math.ceil(plaques.length/2);
@@ -133,6 +133,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
 
   function frame(source, target) {
     if (!source || !target || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (layer === document.body && document.documentElement.dataset.layout === 'landscape') return;
     const a = source.getBoundingClientRect();
     const b = target.getBoundingClientRect();
     const top = Math.min(a.top,b.top);
