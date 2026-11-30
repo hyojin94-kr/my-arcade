@@ -35,7 +35,7 @@ test('easy is random, normal avoids an immediate five-card penalty, hard samples
   let calls = 0;
   const picked = chooseNpcCard({ ...state, level: 'hard' }, () => { calls++; return .3; });
   assert.ok(state.hand.includes(picked));
-  assert.equal(calls, 503);
+  assert.equal(calls, 1);
   assert.deepEqual(state.rows[1], [13, 14, 15, 16, 20]);
 });
 

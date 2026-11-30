@@ -40,7 +40,7 @@ export function autoInput(match, seat, substitute = false, random = Math.random)
   } else if (phase === 'pick') {
     const hand = hands[seat];
     const card = substitute
-      ? chooseNpcCard({ hand, level: 'normal', rows, seen, opponentCount: players.length - 1 }, random)
+      ? chooseNpcCard({ hand, level:'lv3',rows,seen,opponentCount:players.length-1,scores:match.scores,seat,turn:turnNumber(round) }, random)
       : hand[Math.floor(random() * hand.length)];
     submitCard(match, players[seat].id, round, card, random);
   }

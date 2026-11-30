@@ -1,79 +1,12 @@
-export const LEVELS = { easy: '쉬움', normal: '보통', hard: '어려움' };
+import { cheapestRow, deck, placeCard, targetRow } from './table.js';
+import { chooseNpcCard } from './npc.js';
+
+export { bull, rowScore, targetRow, cheapestRow, placeCard } from './table.js';
+export { LEVELS, npcLevel, chooseNpcCard } from './npc.js';
+
 export const ROUND_COUNT = 10;
 export const dealNumber = turn => Math.floor((turn-1)/ROUND_COUNT)+1;
 export const turnNumber = turn => (turn-1)%ROUND_COUNT+1;
-export const bull = n => n === 55 ? 7 : n % 11 === 0 ? 5 : n % 10 === 0 ? 3 : n % 5 === 0 ? 2 : 1;
-export const rowScore = row => row.reduce((total, n) => total + bull(n), 0);
-const deck = () => Array.from({ length: 104 }, (_, i) => i + 1);
-
-export function targetRow(rows, card) {
-  let best = -1;
-  for (const [index, row] of rows.entries()) {
-    if (row.at(-1) < card && (best < 0 || row.at(-1) > rows[best].at(-1))) best = index;
-  }
-  return best;
-}
-
-export function cheapestRow(rows) {
-  return rows.reduce((best, row, index) => rowScore(row) < rowScore(rows[best]) ? index : best, 0);
-}
-
-export function placeCard(rows, card, index) {
-  const target = targetRow(rows, card);
-  const taking = target < 0 || rows[index].length === 5;
-  const penalty = taking ? rowScore(rows[index]) : 0;
-  if (taking) rows[index] = [card];
-  else rows[index].push(card);
-  return penalty;
-}
-
-function simulate(rows, card) {
-  const target = targetRow(rows, card);
-  const index = target < 0 ? cheapestRow(rows) : target;
-  return { index, cost: placeCard(rows, card, index) };
-}
-
-export function chooseNpcCard({ hand, level, rows, seen, opponentCount }, random = Math.random) {
-  if (level === 'easy') return hand[Math.floor(random() * hand.length)];
-
-  const excluded = new Set([...seen, ...hand, ...rows.flat()]);
-  const pool = deck().filter(n => !excluded.has(n));
-  const trials = level === 'hard' ? 100 : 0;
-  const samples = Array.from({ length: trials }, () => {
-    const available = pool.slice();
-    return Array.from({ length: Math.min(opponentCount, pool.length) }, () =>
-      available.splice(Math.floor(random() * available.length), 1)[0]);
-  });
-
-  let bestCard = hand[0];
-  let bestScore = Infinity;
-  for (const card of hand) {
-    const current = rows.map(row => row.slice());
-    const { index, cost } = simulate(current, card);
-    let score = cost + (current[index].length === 5 ? .9 : 0);
-    if (trials) {
-      let total = 0;
-      for (const sample of samples) {
-        const trial = rows.map(row => row.slice());
-        for (const other of [...sample, card].sort((a, b) => a - b)) {
-          const result = simulate(trial, other);
-          if (other === card) {
-            total += result.cost;
-            break;
-          }
-        }
-      }
-      score = total / trials + .12 * score;
-    }
-    score += random() * .12;
-    if (score < bestScore) {
-      bestScore = score;
-      bestCard = card;
-    }
-  }
-  return bestCard;
-}
-
 export function createMatch(id, players, { manual = false, random = Math.random, totalRounds = 1 } = {}) {
   if (players.length < 2 || players.length > 6) throw new Error('2~6명이 필요합니다.');
   const match = {
@@ -122,7 +55,7 @@ function startRound(match, random) {
   match.picks = match.players.map((player, seat) => player.level === 'human' ? null :
     chooseNpcCard({
       hand: match.hands[seat], level: player.level, rows: match.rows, seen: match.seen,
-      opponentCount: match.players.length - 1,
+      opponentCount:match.players.length-1,scores:match.scores,seat,turn:turnNumber(match.round),
     }, random));
 }
 

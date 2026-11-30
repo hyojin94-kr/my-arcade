@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
+import { chooseNpcCardSeeded } from '../games/6nimmt/npc.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
@@ -450,6 +451,24 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const normalSettings=await json(`select arcade_private.clean_settings(
       '{"humans":2,"npcs":[],"clockMode":"normal","selectionSeconds":60}') as result`,[]);
     assert.equal(normalSettings.selectionSeconds,0);
+    const visible={hand:[2,30,70,103],rows:[[8],[13,14,15,16,20],[50],[80]],seen:[40,78],
+      opponentCount:5,scores:[33,22,10,7,5,1],seat:0,turn:6};
+    for (const level of ['lv1','lv2','lv3','lv4','lv5']) {
+      for (const seed of [1,237,16277,20261201]) {
+        assert.equal(await json(`select arcade_private.nimmt_ai_seeded(
+          $1::jsonb,$2,$3::jsonb,$4::jsonb,5,$5,5,null,null,$6::jsonb,0,6) as result`,
+        [JSON.stringify(visible.hand),level,JSON.stringify(visible.rows),JSON.stringify(visible.seen),seed,JSON.stringify(visible.scores)]),
+        chooseNpcCardSeeded({...visible,level},seed));
+      }
+    }
+    const npcState={players:[{level:'lv5'},{level:'human'},{level:'human'}],scores:[0,0,0],round:1,
+      rows:visible.rows,seen:visible.seen,hands:[visible.hand,[43,45],[75,76]],picks:[null,43,75]};
+    const npcPick=async state=>{
+      await db.exec('select setseed(0.12)');
+      return json("select arcade_private.nimmt_begin($1::jsonb)->'picks'->0 as result",[JSON.stringify(state)]);
+    };
+    assert.equal(await npcPick(npcState),await npcPick({...npcState,
+      hands:[visible.hand,[91,92],[93,94]],picks:[null,91,93],deck:[104,45,46]}));
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();

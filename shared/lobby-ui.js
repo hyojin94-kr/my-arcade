@@ -7,7 +7,7 @@ import { getAdminSupabase, hasAdminSession, rpc } from './supabase.js';
 import { reconcile } from './realtime.js';
 import { cleanRoomName, ROOM_CODE } from './lobby-rules.js';
 import { clockModes, clockOptions, leaseOptions, roundOptions } from './play-settings.js';
-import { LEVELS } from '../games/6nimmt/rules.js';
+import { LEVELS, npcLevel } from '../games/6nimmt/rules.js';
 import { escapeHtml, copyText } from './dom.js';
 
 const $ = id => document.getElementById(id);
@@ -113,7 +113,7 @@ function renderNpcFields() {
   $('npc-settings').innerHTML = npcs.map((npc, i) => `
     <div class="npc-fields">
       <label class="field">NPC ${i + 1} 이름<input data-name="${i}" maxlength="16" required value="${escapeHtml(npc.name)}"></label>
-      <label class="field">난이도<select data-level="${i}">${options(Object.entries(LEVELS), npc.level)}</select></label>
+      <label class="field">난이도<select data-level="${i}">${options(Object.entries(LEVELS), npcLevel(npc.level))}</select></label>
     </div>`).join('');
 }
 
@@ -139,7 +139,7 @@ function render() {
     <h3>참가자 ${members.length} / ${settings.humans}</h3>
     <ul class="members">
       ${members.map(member => `<li><strong>${escapeHtml(member.name)}${member.id === viewer ? ' (나)' : ''}</strong><span class="${member.ready ? 'ready' : ''}">${member.id === host ? '방장 · ' : ''}${waiting ? member.ready ? '준비 완료' : '준비 전' : '참가'}<span data-presence="${escapeHtml(member.id)}"></span></span></li>`).join('')}
-      ${settings.npcs.map(npc => `<li><strong>${escapeHtml(npc.name)}</strong><span>NPC · ${LEVELS[npc.level]}</span></li>`).join('')}
+      ${settings.npcs.map(npc => `<li><strong>${escapeHtml(npc.name)}</strong><span>NPC · ${LEVELS[npcLevel(npc.level)]}</span></li>`).join('')}
     </ul>
     ${waiting && isHost ? `
       <form id="room-settings" class="settings stack">

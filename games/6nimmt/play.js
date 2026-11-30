@@ -4,7 +4,7 @@ import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference, preferences } from '../../shared/preferences.js';
 import {
-  LEVELS, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
+  LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
 import { accent, cardBody, createPresenter } from './presentation.js';
@@ -107,7 +107,7 @@ function setupFields() {
     const label = `${human ? '플레이어' : 'NPC'} ${number}`;
     const old = previous.get(id);
     const name = escapeHtml(old?.name ?? label);
-    const level = old?.level ?? 'normal';
+    const level=npcLevel(old?.level);
     return `<div class="seat" data-id="${id}">
       <label class="field" for="name-${id}">${label}<input id="name-${id}" maxlength="16" value="${name}"></label>
       ${human ? '' : `<label class="field" for="level-${id}">난이도<select id="level-${id}">
