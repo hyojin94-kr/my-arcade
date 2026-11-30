@@ -13,7 +13,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
       create role anon;
       create role authenticated;
       create schema auth;
-      create table auth.users(id uuid primary key);
+      create table auth.users(id uuid primary key, email text, is_anonymous boolean not null default true);
       create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
       grant usage on schema auth to anon, authenticated;
@@ -284,9 +284,113 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
 
     await db.exec('reset role');
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_results')).rows[0].n, 3);
-    await db.exec("update public.arcade_rooms set updated_at = now() - interval '25 hours'");
-    assert.equal(await json('select arcade_private.cleanup_rooms() as result', []), 3);
+    const admin = users[6];
+    await db.query("update auth.users set email = id::text || '@example.test',is_anonymous=false where id in ($1,$2)", [admin,outsider]);
+    await db.query('insert into arcade_private.admin_users values ($1),($2)', [admin,host]);
+    const report = () => json(
+      "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date) as result", [],
+    );
+    const rooms = () => json('select public.arcade_admin_rooms() as result', []);
+    const toggle = (game,value) => json('select public.arcade_admin_set_creation($1,$2) as result',[game,value]);
+    const clean = value => json('select public.arcade_admin_cleanup($1) as result',[value]);
+    const close = (id,code) => json('select public.arcade_admin_close_room($1,$2) as result',[id,code]);
+
+    await login(null);
+    await assert.rejects(report(), /permission denied/);
+    await login(host); // Even an accidentally allowlisted anonymous account cannot administer.
+    await assert.rejects(report(), /등록된 관리자/);
+    await login(outsider);
+    await db.exec(`select set_config('request.jwt.claims','{"user_metadata":{"admin":true},"is_anonymous":false}',false)`);
+    for (const operation of [report,rooms,()=>toggle(null,true),()=>clean('CLEANUP'),()=>close(roomId,code)]) {
+      await assert.rejects(operation(), /등록된 관리자/);
+    }
+    await assert.rejects(db.query('insert into arcade_private.admin_users values ($1)',[outsider]), /permission denied/);
+
+    await login(admin);
+    const initialReport=(await report()).usage[0];
+    assert.equal(initialReport.totals.rooms,3);
+    assert.equal(initialReport.totals.started,5);
+    assert.equal(initialReport.totals.completed,3);
+    assert.equal(initialReport.totals.turns,40);
+    assert.equal(initialReport.totals.rounds,4);
+    assert.equal(initialReport.totals.participants,12);
+    assert.ok(initialReport.totals.replacements>=2);
+    assert.ok(initialReport.rpc>initialReport.snapshots && initialReport.snapshots>0);
+    assert.ok(initialReport.measuredMatches>0 && initialReport.matchRpc>0);
+    assert.equal(initialReport.unfinished,2);
+    assert.ok((await rooms()).rows.every(room=>!('state' in room || 'settings' in room || 'active_match' in room)));
+    await assert.rejects(snapshot(code), /방을 찾을 수 없거나 참가하지 않았습니다/);
+    await assert.rejects(clean('no'), /확인/);
+    assert.equal(await close(roomId,'ZZZZZZ'),false);
+    await toggle(null,true);
+
+    await login(guest);
+    await assert.rejects(command('create',null,{game:'6nimmt'}), /신규 온라인 방/);
+    const active=(await snapshot(timed)).match;
+    await command('pick',timed,{matchId:active.id,round:active.round,card:active.own.hand[0]});
+    assert.ok((await snapshot(timed)).match);
+    await login(admin);
+    await toggle(null,false);
+    await toggle('6nimmt',true);
+    await login(guest);
+    await assert.rejects(command('create',null,{game:'6nimmt'}), /신규 온라인 방/);
+    await login(admin);
+    await toggle('6nimmt',false);
+    const baseline=(await report()).usage[0];
+
+    await login(guest);
+    const created=await command('create',null,{game:'6nimmt'});
+    const batch={id:'43ab7c5b-bc30-4042-b5d7-d6047a534b1d',created:Date.now(),
+      counts:{emojiSent:2,bytesSent:240,errorNetwork:1,metadata:99}};
+    await command('ready',created.code,{ready:true,_usage:batch});
+    await command('ready',created.code,{ready:true,_usage:batch});
+    await command('ready',created.code,{ready:true,_usage:{...batch,created:Date.now()-200000000,id:crypto.randomUUID()}});
+    await snapshot(created.code);
+    await login(admin);
+    const counted=(await report()).usage[0];
+    await db.exec('reset role');
+    await db.exec("insert into public.arcade_games values ('test-game','{}')");
+    await login(admin);
+    const otherGame=await json(
+      "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date,'test-game') as result", [],
+    );
+    assert.deepEqual(otherGame.games.map(game=>game.id),['6nimmt','test-game']);
+    assert.deepEqual(otherGame.usage.map(game=>game.game),['test-game']);
+    assert.equal(otherGame.usage[0].rpc,0);
+    assert.equal(counted.rpc-baseline.rpc,5);
+    assert.equal(counted.snapshots-baseline.snapshots,1);
+    assert.equal(counted.totals.emojiSent,2);
+    assert.equal(counted.totals.bytesSent,240);
+    assert.equal(counted.totals.clientErrors,1);
+    assert.deepEqual(counted.errors,{errorNetwork:1});
+    assert.ok(!Object.hasOwn(counted.totals,'metadata'));
+    assert.equal(await close(created.id,created.code),true);
+    assert.equal(await close(created.id,created.code),false);
+    const closedRoom=(await rooms()).rows.find(room=>room.id===created.id);
+    assert.equal(closedRoom.expired,true);
+    assert.equal(closedRoom.closed,true);
+    await login(guest);
+    await assert.rejects(snapshot(created.code), /방을 찾을 수 없거나 참가하지 않았습니다/);
+    await assert.rejects(command('ready',created.code,{ready:true}), /만료/);
+
+    await db.exec('reset role');
+    await db.exec(`
+      update public.arcade_rooms set updated_at = now() - interval '25 hours';
+      insert into arcade_private.usage_daily values (arcade_private.usage_day()-365,'6nimmt',0,'{}');
+      insert into arcade_private.usage_error_daily values (arcade_private.usage_day()-30,'6nimmt','old',1);
+    `);
+    await login(admin);
+    assert.equal(await clean('CLEANUP'),4);
+    assert.equal(await clean('CLEANUP'),0);
+    const cleaned=(await report()).usage[0];
+    assert.equal(cleaned.totals.completed,3);
+    assert.equal(cleaned.totals.endedEarly,2);
+    assert.equal(cleaned.totals.emojiSent,2);
+    assert.equal((await rooms()).rows.length,0);
+    await db.exec('reset role');
     assert.equal((await db.query('select count(*)::integer as n from public.arcade_matches')).rows[0].n, 0);
+    assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_daily where day < arcade_private.usage_day()-364")).rows[0].n,0);
+    assert.equal((await db.query("select count(*)::integer as n from arcade_private.usage_error_daily where kind='old'")).rows[0].n,0);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();
