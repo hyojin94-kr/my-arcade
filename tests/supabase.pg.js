@@ -497,6 +497,87 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(variantView.events.length,40);
     assert.equal(variantView.dealPenalties.length,2);
     assert.ok(taken);
+    await db.exec('reset role');
+    {
+      const fullPool=['mind','foresight','blackout','steal','shield','change','swap','trap','seal','gamble'];
+      const state={
+        id:tournamentId,phase:'pick',round:1,opensAt:10000,deadline:20000,turnStartedAt:10000,
+        players:Array.from({length:4},(_,i)=>({id:String(i),level:'human'})),
+        hands:[[1,90],[11,12],[22,23],[30,40]],picks:[null,null,null,null],seen:[],scores:[5,5,5,5],
+        rows:[[20],[35],[50],[70]],rules:{version:1,rows:4,capacity:5,penaltyMax:20,items:fullPool},
+        penalties:Object.fromEntries(Array.from({length:104},(_,i)=>[i+1,1+i%20])),events:[],itemEvents:[],
+        itemState:{hands:Array.from({length:4},()=>fullPool),used:[0,0,0,0],last:[null,null,null,null],
+          effects:[],insights:[null,null,null,null]},
+      };
+      const sqlItem=(state,chair,key,payload={},now=10001)=>json(
+        'select arcade_private.nimmt_item_apply($1::jsonb,$2,$3::jsonb,$4) as result',
+        [JSON.stringify(state),chair,JSON.stringify({key,round:state.round,...payload}),now],
+      );
+      await assert.rejects(sqlItem(state,0,'foresight',{target:1}),/아직 미제출/);
+      const picked={...state,picks:[null,11,null,null]};
+      const foresight=await sqlItem(picked,0,'foresight',{target:1});
+      const changed=await sqlItem(foresight,1,'change',{card:12});
+      assert.equal(changed.picks[1],12);
+      assert.equal(changed.itemState.insights[0].cards[0].card,11);
+      assert.equal(changed.itemState.insights[1],null);
+      assert.ok(changed.itemEvents.every(event=>!('card' in event)));
+      await assert.rejects(sqlItem(changed,1,'change',{card:11}),/현재 사용할/);
+      const swapped=await sqlItem(picked,0,'swap',{target:1,card:90});
+      assert.deepEqual(swapped.hands.slice(0,2),[[1,12],[11,90]]);
+      const mind=await sqlItem(state,0,'mind',{target:1});
+      assert.deepEqual(mind.itemState.insights[0].cards.map(entry=>entry.card).sort(),[11,12]);
+      const blind=await sqlItem(state,0,'blackout');
+      const stolen=await sqlItem(await sqlItem(blind,1,'steal',{target:0}),2,'steal',{target:0});
+      const sealed=await sqlItem(stolen,3,'seal',{target:0});
+      sealed.round=2;
+      sealed.deadline=18000;
+      const timing=await json(`select jsonb_build_array(arcade_private.nimmt_pick_deadline($1::jsonb,0),
+        arcade_private.nimmt_blackout($1::jsonb,1),arcade_private.nimmt_blackout($1::jsonb,0)) as result`,[JSON.stringify(sealed)]);
+      assert.deepEqual(timing,[13000,13000,null]);
+      await assert.rejects(sqlItem(sealed,0,'shield'),/현재 사용할/);
+      const hidden=await json("select arcade_private.nimmt_item_view($1::jsonb,$2::jsonb,13000) as result",
+        [JSON.stringify(sealed),JSON.stringify({own:{seat:1},rows:state.rows,penalties:state.penalties})]);
+      assert.deepEqual(hidden.rows,[[null],[null],[null],[null]]);
+      assert.deepEqual(Object.keys(hidden.penalties),['11','12']);
+      assert.ok(!('itemState' in hidden));
+      const defensive=await sqlItem(await sqlItem(await sqlItem(state,0,'shield'),1,'trap',{row:0}),2,'gamble');
+      defensive.phase='take';
+      defensive.queue=[{card:1,seat:0},{card:22,seat:2}];
+      defensive.reveal=defensive.queue;
+      const result=await json('select arcade_private.nimmt_record($1::jsonb,0,true) as result',[JSON.stringify(defensive)]);
+      assert.deepEqual(result.events[0].modifiers,{penalty:19,shield:3,trap:2,gamble:0});
+      assert.ok(!result.itemState.effects.some(effect=>effect.key==='trap'));
+      const result2=await json('select arcade_private.nimmt_record($1::jsonb,0,false) as result',[JSON.stringify(result)]);
+      assert.deepEqual(result2.events[1].modifiers,{penalty:-2,shield:0,trap:0,gamble:-2});
+      const granted=await json('select arcade_private.nimmt_start_items(arcade_private.nimmt_start_items($1::jsonb)) as result',
+        [JSON.stringify({...state,round:5})]);
+      assert.deepEqual(granted.itemState.hands.map(hand=>hand.length),[11,11,11,11]);
+    }
+    await login(host);
+    const itemRoom=await command('create',null,{game:'6nimmt',rules:{version:1,rows:3,capacity:3,penaltyMax:7,items:['mind','shield','steal']},clockMode:'normal',protocol:2});
+    assert.deepEqual(itemRoom.settings.rules.items,['mind','shield']);
+    await login(guest);
+    await command('join',itemRoom.code,{protocol:2});
+    await command('ready',itemRoom.code,{ready:true,protocol:2});
+    await login(host);
+    await command('ready',itemRoom.code,{ready:true,protocol:2});
+    await command('start',itemRoom.code,{protocol:2});
+    const itemStart=(await snapshot(itemRoom.code)).match;
+    assert.equal(itemStart.own.items.length,2);
+    const request={matchId:itemStart.id,round:1,key:'mind',target:1};
+    await command('item',itemRoom.code,request);
+    await assert.rejects(command('item',itemRoom.code,request),/현재 사용할/);
+    const privateItem=(await snapshot(itemRoom.code)).match;
+    assert.equal(privateItem.own.insight.cards.length,2);
+    const visibleItem=privateItem.itemEvents.find(entry=>entry.seat===0);
+    assert.equal(visibleItem.key,'mind');
+    assert.ok(!('card' in visibleItem || 'points' in visibleItem));
+    await login(guest);
+    const remoteItem=(await snapshot(itemRoom.code)).match;
+    assert.equal(remoteItem.own.insight,null);
+    assert.ok(privateItem.own.insight.cards.every(entry=>remoteItem.own.hand.includes(entry.card)));
+    await login(outsider);
+    await assert.rejects(command('item',itemRoom.code,request),/현재 게임/);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();

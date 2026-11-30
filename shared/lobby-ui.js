@@ -1,4 +1,4 @@
-import { describeRules,setupHouseControls } from './house-settings.js';
+import { describeRules,setHousePreset,setupHouseControls } from './house-settings.js';
 import { bindLayout } from './preferences.js';
 import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
@@ -29,7 +29,18 @@ let finishTimer;
 let maintainedMatch;
 let directoryVersion=0;
 let directoryAdmin;
-const newRules=setupHouseControls($('create-house'),null);
+let createMode='normal';
+let applyingPreset=false;
+const newRules=setupHouseControls($('create-house'),null,()=>{
+  if (!applyingPreset) $('room-preset').value='custom';
+},{itemsAvailable:true,timed:()=>createMode!=='normal'});
+$('room-preset').onchange=()=>{
+  const preset=$('room-preset').value;
+  createMode=preset==='chaos'?'normal':preset;
+  applyingPreset=true;
+  setHousePreset($('create-house'),preset);
+  applyingPreset=false;
+};
 
 const fail = message => {
   $('error').textContent = message;
@@ -235,6 +246,7 @@ function bindSettings(settings, members) {
     draft.clockMode=target.value;
     draft.selectionSeconds=target.value==='hardcore' ? 10 : target.value==='normal' ? 0 : draft.selectionSeconds || 20;
     syncClock();
+    $('settings-house').dispatchEvent(new Event('change'));
     changed();
   };
   $('selection-seconds').onchange=({target})=>{
@@ -242,6 +254,7 @@ function bindSettings(settings, members) {
     draft.selectionSeconds=Number(target.value);
     draft.clockMode=draft.selectionSeconds ? 'timer' : 'normal';
     syncClock();
+    $('settings-house').dispatchEvent(new Event('change'));
     changed();
   };
   syncClock();
@@ -249,7 +262,7 @@ function bindSettings(settings, members) {
     draft ??=structuredClone(settings);
     draft.rules=rules;
     changed();
-  });
+  },{itemsAvailable:true,timed:()=>modeFor(draft ?? settings)!=='normal'});
   $('room-settings').onsubmit = event => {
     event.preventDefault();
     command('settings', { ...(draft ?? settings),clockMode:modeFor(draft ?? settings) });
@@ -352,7 +365,7 @@ async function enter(action, invitedCode = null) {
   if (action==='create') Object.assign(payload,{
     roomName:cleanRoomName($('room-name').value,nickname),listed:$('room-listed').checked,
     rules:payload.game==='6nimmt' ? newRules() : null,
-    clockMode:$('room-preset').value,selectionSeconds:$('room-preset').value==='timer' ? 20 : 0,
+    clockMode:createMode,selectionSeconds:createMode==='timer' ? 20 : 0,
   });
   await backend.nickname(nickname);
   const next = await backend.command(action, code ?? null, payload);

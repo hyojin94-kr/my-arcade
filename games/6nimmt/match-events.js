@@ -1,4 +1,5 @@
-import { cheapestRow, chooseNpcCard, dealNumber, turnNumber, submitCard, submitRow, targetRow, startNextDeal, roundReady, npcView } from './rules.js';
+import { pickDeadline } from './items.js';
+import { cheapestRow, chooseNpcCard, dealNumber, turnNumber, submitCard, submitRow, targetRow, startNextDeal, roundReady, npcView, useNpcItem } from './rules.js';
 
 export function penaltyHistory(view, count = view.events.length) {
   return view.events.slice(0, count).flatMap((event, index) => {
@@ -34,11 +35,12 @@ export function latestReplay(view, count = view.events.length) {
 }
 
 export function autoInput(match, seat, substitute = false, random = Math.random) {
-  const { players, phase, round, hands, rows, events } = match;
+  const { players, phase, round, rows, events } = match;
   if (phase === 'take') {
     submitRow(match, players[seat].id, round, events.length, cheapestRow(rows,match.penalties), random);
   } else if (phase === 'pick') {
-    const hand = hands[seat];
+    if (substitute) useNpcItem(match,seat,'lv3',random);
+    const hand=match.hands[seat];
     const card = substitute
       ? chooseNpcCard(npcView(match,seat,'lv3'),random)
       : hand[Math.floor(random() * hand.length)];
@@ -55,7 +57,7 @@ export function driveMatch(match, now) {
   } else if (phase === 'pick') {
     for (const [seat, pick] of match.picks.entries()) {
       if (match.phase !== phase || match.round !== round) break;
-      if (pick === null && (expired || substitutes[seat])) autoInput(match, seat, substitutes[seat]);
+      if (pick === null && (substitutes[seat] || pickDeadline(match,seat)!=null && pickDeadline(match,seat)<=now)) autoInput(match, seat, substitutes[seat]);
     }
   } else if (phase === 'take') {
     const { seat } = match.queue[0];

@@ -24,19 +24,21 @@ function evaluate(rows, card, capacity, values, fallback, opponents, available) 
 
 // Only projected public information and this seat's own cards are accepted.
 export function chooseNpcCardSeeded({
-  hand,level,rows,seen=[],opponentCount,scores=[],seat,turn=1,capacity=5,penalties,fallback,
+  hand,level,rows,seen=[],opponentCount,scores=[],seat,turn=1,capacity=5,penalties,fallback,knownOpponents=[],
 }, seed) {
   let state=seed||1;
   const next=()=>state=state*48271%2147483647;
   const rank=Number(npcLevel(level).at(-1));
-  if (rank===1 || rank===2 && next()%100<12) return hand[next()%hand.length];
+  if (!rows.length || rank===1 || rank===2 && next()%100<12) return hand[next()%hand.length];
 
   const excluded=new Set([...seen,...hand,...rows.flat()]);
   const pool=deck().filter(card=>!excluded.has(card));
   const evaluateCard=card=>evaluate(rows,card,capacity,penalties,fallback,opponentCount,pool.length);
   const samples=Array.from({length:rank===5?40:rank===4?18:0},(_,trial)=>{
     const available=pool.slice();
-    return Array.from({length:Math.min(opponentCount,available.length)},()=>{
+    const known=trial%2===0?knownOpponents.find(card=>available.includes(card)):null;
+    return Array.from({length:Math.min(opponentCount,available.length)},(_,chair)=>{
+      if (chair===0 && known!=null) return available.splice(available.indexOf(known),1)[0];
       let index=next()%available.length;
       if (rank===5 && trial%3!==0) {
         const alternative=next()%available.length;

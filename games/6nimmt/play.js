@@ -1,4 +1,6 @@
-import { setupHouseControls } from '../../shared/house-settings.js';
+import { applyItem, ITEMS } from './items.js';
+import { bindItemPanel } from './item-ui.js';
+import { setHousePreset,setupHouseControls } from '../../shared/house-settings.js';
 import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
@@ -18,7 +20,10 @@ import { ROOM_CODE } from '../../shared/lobby-rules.js';
 import { reconcile } from '../../shared/realtime.js';
 
 const $ = id => document.getElementById(id);
-const localRules=setupHouseControls($('local-house'),null);
+let applyingLocalPreset=false;
+const localRules=setupHouseControls($('local-house'),null,()=>{
+  if (!applyingLocalPreset) $('local-preset').value='custom';
+},{itemsAvailable:true,timed:()=>Number($('local-time').value)>0});
 const audio = gameAudio(() => $('sound').checked);
 const params = new URLSearchParams(location.search);
 const code = params.get('code')?.toUpperCase();
@@ -84,6 +89,21 @@ let refresh;
 let channelStop;
 let backend;
 let revision = -1;
+let itemCount=0;
+const drawItems=bindItemPanel(async request=>{
+  if (!latest?.own || inputLocked()) throw new Error('제한시간이 종료되었습니다.');
+  if (local) {
+    applyItem(offlineMatch,latest.own.seat,{...request,turn:latest.round});
+    selected=null;
+    syncOffline();
+  } else {
+    const reply=await backend.command('item',code,{...request,round:latest.round,matchId:latest.id});
+    if (reply.rejected) throw new Error(reply.rejected);
+    selected=null;
+    await refresh();
+  }
+});
+const delta=points=>points>0 ? '+'+points : String(points);
 
 document.addEventListener('pointerdown', () => audio.unlock());
 document.addEventListener('keydown', () => audio.unlock());
@@ -127,6 +147,9 @@ function resetDisplay() {
   latest = null;
   displayed = null;
   cursor = 0;
+  itemCount=0;
+  $('item-notice').hidden=true;
+  drawItems(null);
   disclosedRound = 0;
   clearTimeout(localTimer);
   localClock = undefined;
@@ -148,7 +171,7 @@ function startOffline() {
       level: seat.querySelector('select')?.value ?? 'human',
     };
   });
-  offlineMatch = createMatch('local', players, { manual:true, totalRounds:Number($('local-rounds').value), rules:localRules() });
+  offlineMatch = createMatch('local', players, { manual:true, totalRounds:Number($('local-rounds').value), rules:localRules(),timed:Number($('local-time').value)>0 });
   syncSpeed();
   $('setup').hidden = true;
   $('game').hidden = false;
@@ -175,7 +198,7 @@ function syncOffline() {
 function updateStatus(view, event) {
   const status = $('status');
   status.textContent = event
-    ? `${view.players[event.seat].name} · ${event.card}번 카드 → ${event.row + 1}줄${event.penalty ? ` · 벌점 +${event.penalty}점` : ''}`
+    ? `${view.players[event.seat].name} · ${event.card}번 카드 → ${event.row + 1}줄${event.penalty ? ` · 벌점 ${delta(event.penalty)}점` : ''}`
     : view.phase === 'take' ? `${view.players[view.pending.seat].name} · ${view.pending.card}번 카드` : '';
   status.hidden = !status.textContent;
   status.classList.toggle('penalty-text', Boolean(event?.penalty));
@@ -186,7 +209,7 @@ function drawGuide(view, count) {
   const board = $('board');
   board.querySelector('.prediction-slot')?.classList.remove('prediction-slot');
   board.querySelector('.prediction-ghost')?.remove();
-  const advice = view && cardAdvice(view,count,selected);
+  const advice= !$('game').classList.contains('blind-table') && view && cardAdvice(view,count,selected);
   guide.hidden = !advice || (advice.rank == null && !$('predict').checked);
   if (guide.hidden) return;
   const order = advice.rank == null ? '' : `<strong>내 카드 ${advice.card}번 · ${advice.rank}/${advice.total}번째</strong>`;
@@ -218,15 +241,31 @@ function paint(view) {
   presenter.draw({ ...view, present }, cursor, {
     allowTake: view.phase === 'take' && view.pending.seat === view.own?.seat && !view.substitutes?.[view.own.seat] && !running,
   });
+  paintMask();
   drawGuide(view,cursor);
   updateStatus(view);
+  drawItems(view);
+  const events=view.itemEvents ?? [];
+  if (events.length>itemCount && latest) {
+    const event=events.at(-1);
+    $('item-notice').textContent=`${view.players[event.seat].name} · ${ITEMS[event.key]?.icon ?? ''} ${ITEMS[event.key]?.name ?? ''} 사용`;
+    $('item-notice').hidden=false;
+    if (ITEMS[event.key]) audio.play(`item-${event.key}`);
+    $('item-notice').animate?.([
+      {opacity:.55,textShadow:'0 0 10px currentColor'},
+      {opacity:1,textShadow:'0 0 0 transparent'},
+    ],{duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:290});
+  }
+  itemCount=events.length;
   const history = view.events.slice(0, cursor).filter(entry => entry.round === (view.events[cursor - 1]?.round ?? view.round));
   $('log-panel').hidden = !history.length;
-  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (+${entry.penalty}점)` : ''}</li>`).join('');
+  $('log-panel').toggleAttribute('data-has-history',Boolean(history.length));
+  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (${delta(entry.penalty)}점)` : ''}</li>`).join('');
   const penalties = penaltyHistory(view, cursor);
   $('penalty-panel').hidden = !penalties.length;
+  $('penalty-panel').toggleAttribute('data-has-history',Boolean(penalties.length));
   $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${dealNumber(entry.round)} · 턴 ${turnNumber(entry.round)} · ${escapeHtml(view.players[entry.seat].name)}</strong>
-    <div>${entry.card}번 카드 → ${entry.row + 1}번 줄 · +${entry.penalty}점 (누적 ${entry.total}점)</div>
+    <div>${entry.card}번 카드 → ${entry.row + 1}번 줄 · ${delta(entry.penalty)}점 (누적 ${entry.total}점)</div>
     <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : entry.cause==='overflow' ? '줄 용량 초과' : '이전 기록'} · 가져간 카드 ${entry.taken?.join(', ') ?? '기록 없음'}</div></li>`).join('');
   const completed = Math.floor(cursor/(view.players.length * ROUND_COUNT));
   $('round-log').hidden = !completed;
@@ -261,10 +300,25 @@ const serverNow = () => serverClock ? serverClock.now + performance.now() - serv
 function inputLocked() {
   const clock = local ? localClock : latest;
   const now = local ? Date.now() : serverNow();
-  return clock?.deadline != null && now >= clock.deadline;
+  const deadline=local ? clock?.deadline : clock?.ownDeadline ?? clock?.deadline;
+  return deadline!=null && now>=deadline;
+}
+
+function paintMask() {
+  const blind=latest?.blackoutAt!=null && (local ? Date.now() : serverNow())>=latest.blackoutAt && latest.phase==='pick';
+  const changed=$('game').classList.contains('blind-table')!==blind;
+  if (!changed) return;
+  $('game').classList.toggle('blind-table',blind);
+  $('game-tools').classList.toggle('blind-table',blind);
+  $('board').toggleAttribute('inert',blind);
+  $('board').setAttribute('aria-label',blind?'암막이 적용된 테이블':'카드 테이블');
+  $('blind-notice').hidden=!blind;
+  if (blind && dialog.open) dialog.close();
+  drawGuide(latest,cursor);
 }
 
 function paintClock() {
+  paintMask();
   if (!local && !realtimeClock() && rendering && latest?.deadline != null && serverNow() >= latest.opensAt) {
     // A delayed animation yields to an already open server input window.
     settle();
@@ -275,11 +329,12 @@ function paintClock() {
   $('countdown').hidden = !visible;
   if (visible) {
     const now = local ? Date.now() : serverNow();
-    const left = Math.max(0, clock.deadline - Math.max(now,clock.opensAt));
+    const deadline=local ? clock.deadline : clock.ownDeadline ?? clock.deadline;
+    const left=Math.max(0,deadline-Math.max(now,clock.opensAt));
     const seconds = Math.ceil(left/1000);
     $('remaining').textContent = latest.phase === 'round-end' ? `전환까지 ${seconds}초`
       : now < clock.opensAt ? `선택 가능 · 제한시간 ${seconds}초` : `남은 시간 ${seconds}초`;
-    $('clock-bar').max = clock.deadline - clock.opensAt;
+    $('clock-bar').max=deadline-clock.opensAt;
     $('clock-bar').value = left;
     $('countdown').classList.toggle('urgent', now >= clock.opensAt && left <= 5000);
   }
@@ -301,7 +356,7 @@ function schedulePulse(backoff = 0) {
       || phase === 'take' && substitutes?.[pending.seat];
     if (substituteCanAct) dates.push(opensAt ?? now);
   }
-  if (deadline != null) dates.push(deadline);
+  if (deadline!=null) dates.push(latest.nextInputDeadline ?? deadline);
   if (dates.length) pulseTimer = setTimeout(pulse, Math.max(backoff,100,Math.min(...dates)-now+60));
 }
 
@@ -420,6 +475,7 @@ async function accept(view) {
   }
   if (rendering) {
     showTurnDuringMotion();
+    drawItems(view);
     return;
   }
   if (document.hidden) {
@@ -485,7 +541,7 @@ function settle() {
 }
 
 $('replay').onclick = async () => {
-  if (!latest || dialog.open) return;
+  if (!latest || dialog.open || $('game').classList.contains('blind-table')) return;
   let frame = latestReplay(latest,cursor);
   if (!frame) return;
   const { signal } = replay = new AbortController();
@@ -516,6 +572,7 @@ function leaveClosed() {
   rendering?.abort();
   channelStop?.();
   gameReactions.close();
+  drawItems(null);
   location.replace(`../../lobby.html?game=6nimmt&mode=${readMode(params)}&closed=1`);
 }
 
@@ -613,14 +670,26 @@ async function perform(event) {
 
 $('action').addEventListener('click', perform);
 $('board').addEventListener('click', perform);
+$('local-preset').onchange=()=>{
+  const preset=$('local-preset').value;
+  applyingLocalPreset=true;
+  $('local-clock-mode').value=preset==='chaos'?'normal':preset;
+  $('local-clock-mode').onchange();
+  setHousePreset($('local-house'),preset);
+  applyingLocalPreset=false;
+};
 $('local-clock-mode').onchange=()=>{
   const mode=gameMode();
   $('local-time').value=mode==='hardcore' ? 10 : mode==='normal' ? 0 : Number($('local-time').value) || 20;
   $('local-time').disabled=mode==='hardcore';
+  $('local-house').dispatchEvent(new Event('change'));
 };
-$('local-time').onchange=()=>{ $('local-clock-mode').value=Number($('local-time').value) ? 'timer' : 'normal'; };
+$('local-time').onchange=()=>{ $('local-clock-mode').value=Number($('local-time').value) ? 'timer' : 'normal'; $('local-house').dispatchEvent(new Event('change')); };
 $('mode').addEventListener('change', setupFields);
-$('setup-form').addEventListener('submit', event => { event.preventDefault(); startOffline(); });
+$('setup-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  try { startOffline(); } catch(error) { errorText(error.message); }
+});
 $('reset').addEventListener('click', () => {
   if (confirm('새 게임을 설정할까요? 현재 게임은 종료됩니다.')) {
     resetDisplay();

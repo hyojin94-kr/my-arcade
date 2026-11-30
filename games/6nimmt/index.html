@@ -30,6 +30,7 @@
             <option value="single">싱글 플레이 · 1인 + NPC 5명</option>
           </select>
         </label>
+        <label class="field">프리셋<select id="local-preset"><option value="normal">CLASSIC</option><option value="timer">SPEED</option><option value="hardcore">HARDCORE</option><option value="chaos">CHAOS</option><option value="custom" disabled>커스텀</option></select></label>
         <label class="field">게임 모드
           <select id="local-clock-mode"><option value="normal">일반</option><option value="timer">타이머</option><option value="hardcore">하드코어</option></select>
         </label>
@@ -52,6 +53,8 @@
         <h2 id="round"></h2>
         <span id="phase-status" class="compact-phase"></span>
         <p id="status" role="status" hidden></p>
+        <p id="item-notice" role="status" hidden></p>
+        <button type="button" class="button secondary" id="item-toggle" hidden>아이템</button>
         <button type="button" class="button secondary" id="compact-tools">설정</button>
       </div>
       <div class="play-grid">
@@ -61,6 +64,7 @@
           <div class="play-content">
             <div id="reveal" class="reveal" hidden></div>
             <div class="play-meta">
+              <p id="blind-notice" role="status" hidden>암막 · 테이블 정보 숨김</p>
               <div id="player-guide" class="player-guide" aria-live="polite" hidden></div>
               <div id="countdown" class="countdown" hidden>
                 <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
@@ -115,6 +119,20 @@
       <p id="replay-status" role="status"></p>
       <div id="replay-cards" class="reveal"></div>
     </div>
+  </dialog>
+  <dialog id="item-dialog" class="game-dialog" aria-labelledby="item-title">
+    <div class="replay-heading"><h2 id="item-title">아이템</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
+    <form class="stack" id="item-form">
+      <p id="item-effects" class="muted"></p>
+      <p id="item-insight"></p>
+      <label class="field">보유 아이템<select id="item-choice"></select></label>
+      <p id="item-description"></p>
+      <label class="field" id="item-seat-field" hidden>플레이어<select id="item-seat"></select></label>
+      <label class="field" id="item-card-field" hidden>내 카드<select id="item-card"></select></label>
+      <label class="field" id="item-row-field" hidden>테이블 줄<select id="item-row"></select></label>
+      <p id="item-message" role="status"></p>
+      <button id="item-submit" class="button primary" type="submit">아이템 사용 확인</button>
+    </form>
   </dialog>
   <script type="module" src="./play.js"></script>
 </body>
