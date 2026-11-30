@@ -57,6 +57,9 @@ export function createMockBackend() {
 
   function read(code, includeMatch = false) {
     const room = find(load(), code);
+    if (room.closed && room.members.some(member=>member.id===profile.id)) {
+      throw Object.assign(new Error('이 방이 폐쇄되었습니다.'),{code:'PT410'});
+    }
     if (!room.members.some(member => member.id === profile.id)) throw new Error('이 방에 참가하세요.');
     return { ...roomView(room, profile.id), match: includeMatch && room.match ? projectMatch(room, profile.id) : null };
   }
@@ -80,6 +83,7 @@ export function createMockBackend() {
     } else room = find(rooms, code);
 
     const member = room.members.find(entry => entry.id === profile.id);
+    if (room.closed) throw new Error('방이 없거나 만료되었습니다.');
     if (['create', 'join'].includes(action)) {
       if (member) return roomView(room, profile.id);
       if (!profile.nickname || room.status !== 'waiting' || room.members.length >= room.settings.humans) {
@@ -93,6 +97,11 @@ export function createMockBackend() {
       if (['settings', 'start', 'ready', 'leave'].includes(action) && room.status !== 'waiting') throw new Error('대기 중인 방에서만 가능합니다.');
 
       switch (action) {
+        case 'close':
+          if (room.host!==profile.id) throw new Error('방장만 방을 폐쇄할 수 있습니다.');
+          if (payload.confirmation!==room.code) throw new Error('방 폐쇄를 확인하세요.');
+          room.closed=true;
+          break;
         case 'settings':
           room.settings = cleanSettings(payload);
           if (room.settings.humans < room.members.length) throw new Error('현재 참가자 수보다 좌석을 줄일 수 없습니다.');
@@ -185,12 +194,12 @@ export function createMockBackend() {
     room.updated = Date.now();
     room.revision++;
     localStorage.setItem(STORAGE, JSON.stringify(rooms));
-    return { ...roomView(room, profile.id), rejected };
+    return { ...roomView(room, profile.id), rejected, closed:room.closed };
   }
 
   return {
     list: async game => Object.values(load()).filter(room=>room.listed && room.game===game
-      && room.status!=='finished' && Date.now()-room.updated<ROOM_TTL).sort((a,b)=>b.updated-a.updated).slice(0,50).map(room=>({
+      && !room.closed && room.status!=='finished' && Date.now()-room.updated<ROOM_TTL).sort((a,b)=>b.updated-a.updated).slice(0,50).map(room=>({
       id:room.id,code:room.code,game:room.game,status:room.status,roomName:room.roomName,listed:room.listed,
       humans:room.settings.humans,participants:room.members.length,npcs:room.settings.npcs.length,
       clockMode:room.settings.clockMode ?? (room.settings.selectionSeconds ? 'timer' : 'normal'),
@@ -209,9 +218,10 @@ export function createMockBackend() {
       return navigator.locks.request(STORAGE, () => mutate(action, code, payload));
     },
     reactions: watchMockReactions,
-    watch(room, update, status) {
+    watch(room, update, status, closed=update) {
       const handler = event => {
-        if (event.key === STORAGE) update();
+        if (event.key !== STORAGE) return;
+        if (load()[room.code]?.closed) closed(); else update();
       };
       window.addEventListener('storage', handler);
       status(true, null);

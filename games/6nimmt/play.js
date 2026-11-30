@@ -455,6 +455,15 @@ dialog.addEventListener('close',() => {
   if (latest && !rendering) paint(latest);
 });
 
+function leaveClosed() {
+  withdrawing=true;
+  clearTimeout(pulseTimer);
+  rendering?.abort();
+  channelStop?.();
+  gameReactions.close();
+  location.replace(`../../lobby.html?game=6nimmt&mode=${readMode(params)}&closed=1`);
+}
+
 function apply(room) {
   if (room.game !== '6nimmt') return errorText('이 방은 다른 게임에 속합니다.');
   if (room.revision < revision) return;
@@ -468,7 +477,8 @@ function apply(room) {
     serverClock = { now:room.match.serverNow, observed:performance.now() };
   }
   $('game').hidden = false;
-  $('withdraw').hidden = !roomSettings.replaceMissing || room.status !== 'playing';
+  $('withdraw').hidden = room.status !== 'playing';
+  $('close-room').hidden = room.host!==room.viewer;
   if (room.revision === revision && latest) {
     if (room.match.serverNow >= (latest.serverNow ?? 0)) {
       latest = { ...latest, nextLease:room.match.nextLease, ownLease:room.match.ownLease, serverNow:room.match.serverNow };
@@ -572,21 +582,26 @@ if (local) {
     if (!await backend.profile()) throw new Error('대기실에서 먼저 방에 참가하세요.');
     const current = await backend.snapshot(code, true);
     apply(current);
-    refresh = reconcile(() => backend.snapshot(code, true), apply, error => errorText(error.message));
+    refresh = reconcile(() => backend.snapshot(code,true),apply,error=>{
+      if (error.code==='PT410') leaveClosed(); else errorText(error.message);
+    },()=>!withdrawing);
     channelStop = backend.watch(current, refresh, (connected, members) => {
       present = connected ? members : null;
       info(mode === 'mock' ? 'Mock 온라인 경기' : connected ? '온라인 · 실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.');
       if (latest && !rendering) presenter.drawScores({ ...latest, present });
-    });
+    },leaveClosed);
     if (roomSettings?.replaceMissing) pulse();
     window.addEventListener('pagehide', event => { if (!event.persisted) { channelStop(); gameReactions.close(); } });
   } catch (error) {
-    errorText(error.message);
+    if (error.code==='PT410') leaveClosed(); else errorText(error.message);
   }
 }
 
 $('withdraw').onclick = async () => {
-  if (!latest || !confirm('경기에서 나가면 NPC가 좌석을 이어받습니다. 다시 접속할 수 있습니다.')) return;
+  if (!latest || !confirm(roomSettings.replaceMissing
+    ? '경기에서 나가면 NPC가 좌석을 이어받습니다. 다시 접속할 수 있습니다.'
+    : '이 화면에서 나갈까요? 같은 좌석으로 다시 접속할 수 있습니다.')) return;
+  if (!roomSettings.replaceMissing) return location.assign($('lobby-link').href);
   withdrawing = true;
   clearTimeout(pulseTimer);
   try {
@@ -596,6 +611,18 @@ $('withdraw').onclick = async () => {
     withdrawing = false;
     errorText(error.message);
     schedulePulse();
+  }
+};
+
+$('close-room').onclick=async()=>{
+  if (!latest || withdrawing || !confirm('방을 폐쇄하면 모든 참가자의 경기가 종료됩니다. 폐쇄할까요?')) return;
+  $('close-room').disabled=true;
+  try {
+    await backend.command('close',code,{confirmation:code});
+    leaveClosed();
+  } catch (error) {
+    $('close-room').disabled=false;
+    errorText(error.message);
   }
 };
 

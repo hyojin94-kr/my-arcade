@@ -58,6 +58,19 @@
       </section>
       <section id="rooms" class="panel stack" aria-labelledby="rooms-heading">
         <div class="section-heading"><div><h2 id="rooms-heading">온라인 게임방</h2><p class="muted">최근 활동 순 · 방당 상태 및 참가 인원</p></div><button type="button" class="button secondary" id="room-refresh">게임방 조회</button></div>
+        <div class="filters">
+          <label class="field">게임<select id="room-game"><option value="">전체 게임</option></select></label>
+          <label class="field">상태<select id="room-state-filter"><option value="">전체 상태</option><option value="waiting">대기 중</option><option value="playing">경기 중</option><option value="finished">종료</option><option value="expired">만료</option><option value="closed">폐쇄</option></select></label>
+        </div>
+        <div class="actions" id="room-selection" hidden>
+          <button class="button secondary" type="button" data-select-rooms="all">현재 페이지 전체 선택</button>
+          <button class="button secondary" type="button" data-select-rooms="none">선택 해제</button>
+          <button class="button secondary" type="button" data-select-rooms="expired">만료 방 선택</button>
+          <button class="button secondary" type="button" data-select-rooms="waiting">대기 방 선택</button>
+          <button class="button secondary danger" type="button" data-bulk="close">선택 방 폐쇄</button>
+          <button class="button secondary danger" type="button" data-bulk="cleanup">선택 만료 방 정리</button>
+          <span id="room-selected-count" class="muted" role="status"></span>
+        </div>
         <div class="table-scroll" id="room-list"><p class="muted">게임방 목록은 조회할 때 불러옵니다.</p></div>
         <div class="actions" id="room-pages" hidden><button type="button" class="button secondary" id="rooms-prev">이전</button><button type="button" class="button secondary" id="rooms-next">다음</button></div>
       </section>

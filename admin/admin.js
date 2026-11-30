@@ -17,6 +17,7 @@ const number=value=>value==null ? '—' : fmt.format(value);
 let client;
 let report;
 let roomOffset=0;
+let roomRows=[];
 let busy=false;
 let confirmation;
 
@@ -35,6 +36,8 @@ function session(active) {
     for (const id of ['headline','charts','server-totals','client-totals','creation-policy','room-list']) $(id).replaceChildren();
     $('room-list').textContent='게임방 목록은 조회할 때 불러옵니다.';
     $('room-pages').hidden=true;
+    $('room-selection').hidden=true;
+    roomRows=[];
     report=null;
   }
 }
@@ -108,10 +111,13 @@ function render(next) {
       escapeHtml(gameName(row.game)),...metrics.map(([,read])=>number(read(row))),
     ]),caption);
   }
-  const chosen=$('game-filter').value;
-  $('game-filter').innerHTML='<option value="">전체 게임</option>'+next.games.map(({id})=>
+  const gameOptions='<option value="">전체 게임</option>'+next.games.map(({id})=>
     `<option value="${escapeHtml(id)}">${escapeHtml(gameName(id))}</option>`).join('');
-  $('game-filter').value=chosen;
+  for (const id of ['game-filter','room-game']) {
+    const chosen=$(id).value;
+    $(id).innerHTML=gameOptions;
+    $(id).value=chosen;
+  }
   $('creation-policy').innerHTML=[{id:'',blocked:next.globalBlocked},...next.games].map(({id,blocked})=>`
     <div class="operation"><div><strong>${escapeHtml(id ? gameName(id) : '온라인 전체')}</strong>
     <p class="muted">${blocked ? '신규 방 차단 중' : id && next.globalBlocked ? '게임 허용 · 전체 차단 적용 중' : '신규 방 허용 중'}</p></div>
@@ -129,21 +135,40 @@ async function refreshReport() {
   session(true);
 }
 
+function selectedRooms() {
+  const selected=new Set([...$('room-list').querySelectorAll('[data-room-select]:checked')].map(input=>input.value));
+  return roomRows.filter(room=>selected.has(room.id));
+}
+
+function updateRoomSelection() {
+  const selected=selectedRooms();
+  $('room-selected-count').textContent=`${selected.length}개 선택`;
+  for (const control of $('room-selection').querySelectorAll('[data-bulk]')) {
+    control.disabled=!selected.some(room=>control.dataset.bulk==='close' ? !room.closed : room.expired);
+  }
+}
+
 async function loadRooms(offset=0) {
-  const data=await rpc(client,'arcade_admin_rooms',{p_game:$('game-filter').value || null,p_offset:offset});
+  const data=await rpc(client,'arcade_admin_room_page',{
+    p_game:$('room-game').value || null,p_offset:offset,p_state:$('room-state-filter').value || null,
+  });
   roomOffset=offset;
+  roomRows=data.rows;
   const state={waiting:'대기',playing:'경기 중',finished:'종료'};
-  $('room-list').innerHTML=data.rows.length ? table(
-    ['게임','방 코드','참가','상태','생성','마지막 활동','만료','관리'],
-    data.rows.map(room=>[
-      escapeHtml(gameName(room.game_id)),escapeHtml(room.code),number(room.participants),
+  $('room-list').innerHTML=roomRows.length ? table(
+    ['선택','게임','방 이름','방 코드','참가','상태','생성','마지막 활동','만료','관리'],
+    roomRows.map(room=>[
+      `<input type="checkbox" data-room-select value="${escapeHtml(room.id)}" aria-label="${escapeHtml(room.code)} 방 선택">`,
+      escapeHtml(gameName(room.game_id)),escapeHtml(room.room_name ?? '—'),escapeHtml(room.code),number(room.participants),
       room.closed ? '폐쇄' : state[room.status] ?? '—',formatStamp(room.created_at),formatStamp(room.updated_at),room.expired ? '만료' : '유효',
-      room.closed ? '—' : `<button type="button" class="button secondary danger" data-room="${escapeHtml(room.id)}" data-code="${escapeHtml(room.code)}">폐쇄</button>`,
+      room.closed ? '—' : `<button type="button" class="button secondary danger" data-room="${escapeHtml(room.id)}" data-code="${escapeHtml(room.code)}" data-playing="${room.status==='playing'}">폐쇄</button>`,
     ]),
   ) : '<p class="muted">이 조건에 해당하는 게임방이 없습니다.</p>';
   $('room-pages').hidden=!offset && !data.more;
   $('rooms-prev').disabled=!offset;
   $('rooms-next').disabled=!data.more;
+  $('room-selection').hidden=!roomRows.length;
+  updateRoomSelection();
 }
 
 function confirmAction(title,description,value,action) {
@@ -172,8 +197,6 @@ filters.addEventListener('submit',event=>{
   run(refreshReport);
 });
 $('game-filter').onchange=()=>{
-  $('room-list').textContent='게임방 조회를 눌러 이 게임의 방을 확인하세요.';
-  $('room-pages').hidden=true;
   filters.requestSubmit();
 };
 $('download').onclick=()=>{
@@ -198,11 +221,41 @@ $('creation-policy').onclick=event=>{
 };
 $('room-list').onclick=event=>{
   const control=event.target.closest('[data-room]');
-  if (control) confirmAction('온라인 방 폐쇄','이 방의 진행과 재접속을 막습니다. 다음 만료 방 정리에서 경기 데이터를 지웁니다. 일별 사용량은 유지됩니다.',control.dataset.code,
+  if (control) confirmAction('온라인 방 폐쇄',control.dataset.playing==='true'
+    ? '경기 중인 방입니다. 폐쇄하면 지금 진행 중인 경기가 종료됩니다.'
+    : '이 방의 참가와 재접속을 막습니다.',control.dataset.code,
     async()=>{
       const closed=await rpc(client,'arcade_admin_close_room',{p_room:control.dataset.room,p_confirmation:control.dataset.code});
       await loadRooms();
       notice(closed ? '게임방을 폐쇄했습니다.' : '이미 제거됐거나 방을 찾을 수 없습니다.');
+    });
+};
+$('room-game').onchange=$('room-state-filter').onchange=()=>run(()=>loadRooms());
+$('room-list').onchange=updateRoomSelection;
+$('room-selection').onclick=event=>{
+  const button=event.target.closest('button');
+  if (!button || busy) return;
+  const selection=button.dataset.selectRooms;
+  if (selection) {
+    for (const input of $('room-list').querySelectorAll('[data-room-select]')) {
+      const room=roomRows.find(room=>room.id===input.value);
+      input.checked=selection==='all' || selection==='expired' && room.expired
+        || selection==='waiting' && room.status==='waiting' && !room.expired;
+    }
+    updateRoomSelection();
+    return;
+  }
+  const action=button.dataset.bulk;
+  if (!action) return;
+  const selected=selectedRooms().filter(room=>action==='close' ? !room.closed : room.expired);
+  if (!selected.length) return;
+  const playing=selected.filter(room=>room.status==='playing' && !room.expired).length;
+  const value=action==='close' ? 'CLOSE' : 'CLEANUP';
+  confirmAction(action==='close' ? '선택 방 폐쇄' : '선택 만료 방 정리',
+    `${selected.length}개 방을 처리합니다.${playing ? ' 경기 중인 방 '+playing+'개의 진행이 즉시 종료됩니다.' : ''}`,value,async()=>{
+      const result=await rpc(client,'arcade_admin_manage_rooms',{p_action:action,p_selected:selected.map(room=>room.id),p_confirmation:value});
+      await loadRooms();
+      notice(`성공 ${result.succeeded}개 · 실패 ${result.failed}개`,result.failed>0);
     });
 };
 $('cleanup').onclick=()=>confirmAction('만료된 방 정리','24시간 동안 활동하지 않은 방과 경기 데이터를 정리합니다. 일별 사용량은 유지됩니다.','CLEANUP',async()=>{

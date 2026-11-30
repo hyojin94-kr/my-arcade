@@ -22,6 +22,10 @@ export function getAdminSupabase() {
   return adminClient;
 }
 
+export function hasAdminSession() {
+  return Boolean(sessionStorage.getItem(adminStorageKey));
+}
+
 export function clearAdminSession() {
   for (const suffix of ['', '-user', '-code-verifier']) sessionStorage.removeItem(adminStorageKey + suffix);
 }

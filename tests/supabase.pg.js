@@ -370,7 +370,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal(closedRoom.expired,true);
     assert.equal(closedRoom.closed,true);
     await login(guest);
-    await assert.rejects(snapshot(created.code), /방을 찾을 수 없거나 참가하지 않았습니다/);
+    await assert.rejects(snapshot(created.code), /폐쇄되었습니다/);
     await assert.rejects(command('ready',created.code,{ready:true}), /만료/);
 
     await db.exec('reset role');
@@ -411,6 +411,32 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[publicRoom.id]);
     await login(null);
     assert.deepEqual(await directory(),[]);
+    const bulk=(action,ids,confirmation)=>json('select public.arcade_admin_manage_rooms($1,$2,$3) as result',[action,ids,confirmation]);
+    await login(host);
+    await assert.rejects(bulk('close',[hiddenRoom.id],'CLOSE'),/등록된 관리자/);
+    await command('ready',hiddenRoom.code,{ready:true});
+    await login(guest);
+    await command('join',hiddenRoom.code);
+    await command('ready',hiddenRoom.code,{ready:true});
+    await login(host);
+    await command('start',hiddenRoom.code);
+    await login(guest);
+    await assert.rejects(command('close',hiddenRoom.code,{confirmation:hiddenRoom.code}),/방장만/);
+    await login(admin);
+    const earlyBefore=(await report()).usage[0].totals.endedEarly;
+    await login(host);
+    await assert.rejects(command('close',hiddenRoom.code,{confirmation:'INVALID'}),/확인/);
+    assert.equal((await command('close',hiddenRoom.code,{confirmation:hiddenRoom.code})).closed,true);
+    await login(guest);
+    await assert.rejects(snapshot(hiddenRoom.code),/폐쇄되었습니다/);
+    await assert.rejects(command('join',hiddenRoom.code),/만료/);
+    await login(admin);
+    assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
+    assert.deepEqual(await bulk('close',[hiddenRoom.id,hiddenRoom.id],'CLOSE'),{succeeded:0,failed:1});
+    const expired=await json("select public.arcade_admin_room_page('6nimmt',0,'expired') as result",[]);
+    assert.equal(expired.rows.length,2);
+    assert.deepEqual(await bulk('cleanup',[hiddenRoom.id,publicRoom.id],'CLEANUP'),{succeeded:2,failed:0});
+    assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();
