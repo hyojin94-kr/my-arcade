@@ -2,6 +2,7 @@ import { config, onlineConfigured } from './config.js';
 
 let gameClient;
 let adminClient;
+const adminStorageKey = 'my-arcade-admin-auth-v1';
 const sdk = () => import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.94.0/+esm');
 
 function connect(storageKey, storage) {
@@ -17,8 +18,12 @@ export function getSupabase() {
 }
 
 export function getAdminSupabase() {
-  adminClient ??= connect('my-arcade-admin-auth-v1',sessionStorage).catch(error=>{ adminClient=undefined; throw error; });
+  adminClient ??= connect(adminStorageKey,sessionStorage).catch(error=>{ adminClient=undefined; throw error; });
   return adminClient;
+}
+
+export function clearAdminSession() {
+  for (const suffix of ['', '-user', '-code-verifier']) sessionStorage.removeItem(adminStorageKey + suffix);
 }
 
 export async function rpc(client, name, args) {

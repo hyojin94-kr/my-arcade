@@ -1,12 +1,16 @@
 import { getGame } from '../shared/catalog.js';
 import { escapeHtml } from '../shared/dom.js';
-import { getAdminSupabase, rpc } from '../shared/supabase.js';
+import { clearAdminSession, getAdminSupabase, rpc } from '../shared/supabase.js';
 import { dateRange, formatStamp, average, serverMetrics, clientMetrics, exportReport } from './report.js';
+import { changeAdminPassword, PasswordChangeError } from './password.js';
 
 const $ = id => document.getElementById(id);
 const filters=$('filters');
 const login=$('login-form');
 const dialog=$('confirm-dialog');
+const passwordDialog=$('password-dialog');
+const passwordForm=$('password-form');
+const passwordSubmit=passwordForm.querySelector('[type=submit]');
 const gameName=id=>getGame(id)?.name ?? id;
 const fmt=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1});
 const number=value=>value==null ? '—' : fmt.format(value);
@@ -46,6 +50,7 @@ async function run(work) {
     if (error.code==='42501') {
       await client?.auth.signOut({scope:'local'}).catch(()=>{});
       session(false);
+      clearAdminSession();
     }
     notice(error.message || '잠시 후 다시 시도하세요.',true);
   } finally {
@@ -217,6 +222,53 @@ $('confirm-form').onsubmit=event=>{
   run(confirmation.action);
 };
 $('confirmation').oninput=()=>$('confirmation').setCustomValidity('');
+
+$('account-settings').onclick=()=>{
+  if (busy || $('dashboard').hidden) return;
+  passwordDialog.showModal();
+};
+$('cancel-password').onclick=()=>passwordDialog.close();
+passwordDialog.addEventListener('cancel',event=>{
+  if (passwordSubmit.disabled) event.preventDefault();
+});
+passwordDialog.addEventListener('close',()=>{
+  passwordForm.reset();
+  $('password-error').textContent='';
+  $('password-error').hidden=true;
+});
+passwordForm.onsubmit=event=>{
+  event.preventDefault();
+  if (busy || $('dashboard').hidden || !passwordDialog.open) return;
+  run(async()=>{
+    passwordSubmit.disabled=$('cancel-password').disabled=true;
+    $('password-error').hidden=true;
+    const {current,newPassword,confirmation}=passwordForm.elements;
+    const values={ current:current.value,password:newPassword.value,confirmation:confirmation.value };
+    passwordForm.reset();
+    try {
+      const {revoked}=await changeAdminPassword(client.auth,values);
+      passwordDialog.close();
+      session(false);
+      if (!revoked) clearAdminSession();
+      notice(revoked
+        ? '비밀번호를 변경했습니다. 새 비밀번호로 다시 로그인해 주세요.'
+        : '비밀번호를 변경했습니다. 다른 관리자 기기의 세션 종료를 확인하지 못했습니다. 새 비밀번호로 다시 로그인해 주세요.',
+      !revoked);
+      login.elements.email.focus();
+    } catch(error) {
+      if (error instanceof PasswordChangeError && error.code==='42501') {
+        passwordDialog.close();
+        throw error;
+      }
+      $('password-error').textContent=error instanceof PasswordChangeError
+        ? error.message : '비밀번호를 변경할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+      $('password-error').hidden=false;
+      current.focus();
+    } finally {
+      passwordSubmit.disabled=$('cancel-password').disabled=false;
+    }
+  });
+};
 
 login.onsubmit=event=>{
   event.preventDefault();
