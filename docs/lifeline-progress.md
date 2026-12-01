@@ -109,4 +109,12 @@ JavaScript 47개, 기존 LIFELINE 브라우저, Phase 1 및 Phase 2 브라우저
 
 기존 CLI의 DB 이미지 저장 공간 제약을 우회해 격리된 PostgreSQL 17.12, 실제 GoTrue·PostgREST·Supabase Realtime, Deno 후보 함수로 통합 검증을 완료했다. 별도 Chromium 세션에서 LIFELINE과 젝스님트 온라인, 9줄, 이탈·재접속, 비회원 구독과 직접 발신 거부가 확인됐다. 후보 기능을 끈 경기와 실제 Pages 자산을 사용한 캐시 전환기도 통과했다. [격리 실행, 적용 순서, 측정 및 롤백](lifeline-online-release.md)
 
-남은 운영 작업은 관리자 권한으로 기존 마이그레이션 원장과 백업을 확인하고 배포 승인을 받는 것이다. 현재 대상은 동일 Draft PR #3이며 검토 SQL과 Edge 소스는 `docs/sql/`에 있다. `bash scripts/stage-lifeline-release.sh <격리 작업 디렉터리>`로 로컬 적용 파일을 만들 수 있다.
+현재 대상은 동일 Draft PR #3이며 검토 SQL과 Edge 소스는 `docs/sql/`에 있다. `bash scripts/stage-lifeline-release.sh <격리 작업 디렉터리>`로 로컬 적용 파일을 만들 수 있다.
+
+## Free Plan 수동 백업 준비
+
+온라인 구현 기준은 `0857b227a7cfa18dbfc62dee05dc6c0ea2e98e0c`다. 운영 관리자가 기존 마이그레이션 15개 버전이 `main`과 일치하며 `inconsistent_room_game`과 `inconsistent_active_match`가 각각 0이고, `command_ok`, `snapshot_ok`, `reactions_ok`, `realtime_ok`가 모두 참이라고 확인했다.
+
+PostgreSQL 17.12의 격리된 DB 두 개에서 합성 Auth 사용자·연결 신원·관리자와 진행 중인 젝스님트 경기를 사용했다. 동일 스냅샷 기준의 `pg_dump`, 역할 덤프, 체크섬 검증과 선택 복원을 실행했다. 원본과 복원본의 앱·Auth 행 수, 15개 마이그레이션 기록, RPC, RLS, 권한, Realtime 게시 설정이 일치했다. 복원된 경기 스냅샷과 관리자 RPC가 응답했다. `npm test` 47개와 `npm run test:sql`도 통과했다. 복구 리허설 범위는 합성 데이터의 DB 복구다. 실제 운영 백업 파일, 호스팅 프로젝트 설정, Storage 파일 및 기존 Auth 세션의 복구 결과는 아직 확인할 수 없다.
+
+운영 관리자는 [수동 백업·격리 복구 절차](lifeline-manual-backup.md)에 따라 체크섬, 복구 검증 및 기존 GitHub Integration 설정을 확인한다. 확인과 명시적 운영 승인 후에 [운영 적용 순서](lifeline-online-release.md#운영-승인-이후-순서)로 이어간다.
