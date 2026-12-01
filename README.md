@@ -77,7 +77,7 @@ npm run test:sql
 
 `npm test`는 규칙, 전체 경기 진행, 은닉과 중복 입력, NPC 난이도, Mock 방 흐름을 검증합니다. `npm run test:sql`은 임시 PostgreSQL(PGlite)에 마이그레이션을 그대로 적용하고, Supabase의 인증·Realtime 스키마를 흉내 내 실제 SQL 권한과 RPC를 검사합니다. 운영 검증은 독립 브라우저 프로필 두 개에서 초대 링크를 사용해 진행합니다. 참가자별 비공개 손패, 턴 변경, 새로고침 복귀와 재대결을 확인합니다.
 
-[개발 가이드](AGENTS.md) · [작업 내역과 제한 사항](docs/implementation.md)
+[개발 가이드](AGENTS.md) · [ARCADE CORE 코드 맵과 부분 테스트](docs/arcade-core.md) · [확장성 검사 결과](docs/arcade-core-review.md) · [작업 내역과 제한 사항](docs/implementation.md)
 
 ## 운영 관리자
 

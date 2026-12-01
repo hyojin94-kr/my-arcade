@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
 const [host, guest, outsider] = users;
+const withCoreDraft = process.argv.includes('--core-draft');
 
 test('PostgreSQL migrations enforce membership, card privacy and authoritative rounds', async t => {
   const db = new PGlite();
@@ -30,6 +31,9 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const migrations = new URL('../supabase/migrations/', import.meta.url);
     for (const file of (await readdir(migrations)).sort()) {
       await db.exec(await readFile(new URL(file, migrations), 'utf8'));
+    }
+    if (withCoreDraft) {
+      await db.exec(await readFile(new URL('../docs/sql/arcade-core-multi-game.draft.sql',import.meta.url),'utf8'));
     }
     for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
 
@@ -351,6 +355,21 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const counted=(await report()).usage[0];
     await db.exec('reset role');
     await db.exec("insert into public.arcade_games values ('test-game','{}')");
+    if (withCoreDraft) {
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)",[guest]);
+      const resolve = expected => json(
+        'select (arcade_private.resolve_game_room($1,$2,true,false)).game_id as result',[created.code,expected],
+      );
+      assert.equal(await resolve('6nimmt'),'6nimmt');
+      await assert.rejects(resolve('test-game'),{ code:'P0002' });
+      await assert.rejects(db.query('insert into public.arcade_matches(room_id,game_id) values ($1,$2)',[created.id,'test-game']),{ code:'23503' });
+      const [foreignMatch] = (await db.query('select id from public.arcade_matches where room_id<>$1 limit 1',[created.id])).rows;
+      assert.ok(foreignMatch);
+      await assert.rejects(db.query('update public.arcade_rooms set active_match=$1 where id=$2',[foreignMatch.id,created.id]),{ code:'23503' });
+      await login(guest);
+      await assert.rejects(resolve('6nimmt'),{ code:'42501' });
+      t.diagnostic('Core SQL draft verified room/game integrity, active-match ownership and private route access.');
+    }
     await login(admin);
     const otherGame=await json(
       "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date,'test-game') as result", [],
@@ -420,7 +439,10 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await command('join',hiddenRoom.code);
     await command('ready',hiddenRoom.code,{ready:true});
     await login(host);
-    await command('start',hiddenRoom.code);
+    const startedHidden = await command('start',hiddenRoom.code);
+    const hiddenTopic = `arcade-reaction:${hiddenRoom.id}:${startedHidden.matchId}:${host}`;
+    const canReadReaction = () => json('select public.arcade_reaction_access($1,false) as result',[hiddenTopic]);
+    if (withCoreDraft) assert.equal(await canReadReaction(),true);
     await login(guest);
     await assert.rejects(command('close',hiddenRoom.code,{confirmation:hiddenRoom.code}),/방장만/);
     await login(admin);
@@ -430,6 +452,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal((await command('close',hiddenRoom.code,{confirmation:hiddenRoom.code})).closed,true);
     await login(guest);
     await assert.rejects(snapshot(hiddenRoom.code),/폐쇄되었습니다/);
+    if (withCoreDraft) assert.equal(await canReadReaction(),false);
     await assert.rejects(command('join',hiddenRoom.code),/만료/);
     await login(admin);
     assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
