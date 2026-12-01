@@ -5,4 +5,5 @@ site_url = "http://127.0.0.1:3000"
 enable_anonymous_sign_ins = true
 
 [functions.lifeline-intent]
+# The function validates the caller JWT through PostgREST before broadcasting.
 verify_jwt = false
