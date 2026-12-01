@@ -124,3 +124,9 @@ PostgreSQL 17.12의 격리된 DB 두 개에서 합성 Auth 사용자·연결 신
 이번 배포는 전체 운영 백업과 격리 복구 확인을 선행 조건으로 두지 않는다. 운영 관리자가 GitHub Integration의 기존 저장소, 작업 경로 `.`, 프로덕션 브랜치 `main`, Deploy to production 켜짐, 자동 브랜칭 비활성, 브랜치 한도 0을 확인했다. 운영 검증 뒤 프런트엔드와 정식 마이그레이션 파일을 함께 병합하는 순서다.
 
 운영 DB 권한이 없는 환경에서 실행할 수 있도록 [SQL Editor 적용 파일](sql/lifeline-release/apply-from-sql-editor.sql)을 준비했다. 15개 기존 버전과 데이터 무결성을 확인하고 활성 경기가 있거나 필요한 잠금을 얻지 못하면 중단한다. 세 SQL과 원장 기록을 한 트랜잭션으로 적용한다. 격리 PostgreSQL에서 활성 경기 차단, 마지막 원장 기록 오류 발생 시 전체 롤백, 정상 적용, 중복 실행 차단을 검증했다. Supabase CLI dry-run은 적용 전 세 파일을, 적용 후에는 미적용 파일이 없음을 반환했다. 이 단계의 운영 SQL과 Edge 적용과 실제 온라인 검증은 대기 중이다. [운영 적용 순서](lifeline-online-release.md#운영-적용-및-배포-순서)
+
+### GitHub Integration으로 백엔드 선배포
+
+기존 Supabase GitHub Integration으로 백엔드를 먼저 적용하기 위해 [PR #4](https://github.com/hyojin94-kr/my-arcade/pull/4)를 `main`의 `c279c63ffdc0b15bc6a82ab6652cbc74fcf92b0c`로 병합했다. 이 PR에는 세 마이그레이션과 Edge 함수만 있다. Pages는 해당 커밋 게시에 성공했다. LIFELINE 포털 공개는 Draft PR #3에서 대기한다.
+
+첫 자동 적용은 진행 중인 젝스님트 경기 때문에 첫 마이그레이션 `00800`에서 중단됐다. 공개 젝스님트 방 목록에서 진행 상태 1개를 확인했다. 실제 경기가 종료되면 GitHub Integration을 재시도한다. SQL Editor 적용과 백업 리허설은 생략한다.

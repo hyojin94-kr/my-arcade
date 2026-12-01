@@ -20,22 +20,22 @@ python3 tests/online-browser.py http://127.0.0.1:3000/ http://127.0.0.1:54321
 
 ## 적용 파일과 의존성
 
-| 버전 | 검토 원본 | 적용 내용 |
+| 버전 | 적용 원본 | 적용 내용 |
 | --- | --- | --- |
-| `20261201000800_arcade_multi_game.sql` | [공통 다중 게임](sql/arcade-core-multi-game.draft.sql) | 방·게임·활성 경기 무결성, 기존 방 채널의 회원 전용 Broadcast 읽기와 감정표현 만료 검증 |
-| `20261201000900_lifeline.sql` | [LIFELINE 서버](sql/lifeline.draft.sql) | 게임 등록과 신규 방 기본 차단, 기존 공개 RPC 시그니처 유지 및 `lifeline` 분기, 호출자별 공개 상태와 자기 손패 |
-| `20261201001000_lifeline_intent.sql` | [후보 권한](sql/lifeline-release/20261201001000_lifeline_intent.sql) | 후보 수신 정책, 현재 경기·턴·버전·발신자·더미를 검증하는 읽기 전용 권한 함수 |
-| `lifeline-intent` | [Edge 함수](sql/lifeline-release/edge/lifeline-intent/index.ts) | 브라우저 입력 필드 검증과 서버 측 비공개 Broadcast |
+| `20261201000800_arcade_multi_game.sql` | [공통 다중 게임](../supabase/migrations/20261201000800_arcade_multi_game.sql) | 방·게임·활성 경기 무결성, 기존 방 채널의 회원 전용 Broadcast 읽기와 감정표현 만료 검증 |
+| `20261201000900_lifeline.sql` | [LIFELINE 서버](../supabase/migrations/20261201000900_lifeline.sql) | 게임 등록과 신규 방 기본 차단, 기존 공개 RPC 시그니처 유지 및 `lifeline` 분기, 호출자별 공개 상태와 자기 손패 |
+| `20261201001000_lifeline_intent.sql` | [후보 권한](../supabase/migrations/20261201001000_lifeline_intent.sql) | 후보 수신 정책, 현재 경기·턴·버전·발신자·더미를 검증하는 읽기 전용 권한 함수 |
+| `lifeline-intent` | [Edge 함수](../supabase/functions/lifeline-intent/index.ts) | 브라우저 입력 필드 검증과 서버 측 비공개 Broadcast |
 
-현재 검토 파일은 `docs/sql/`에 있다. 운영 마이그레이션 경로와 기존 `supabase/config.toml`의 변경은 없다. `00800`의 기존 데이터 외래 키 검증은 무결성 사전 확인과 운영 잠금 시간 검토 이후 별도 승인 작업이다. 새 행과 변경 행에는 즉시 제약이 적용된다.
+Backend PR #4에서 세 마이그레이션과 Edge 함수를 `supabase/`에 추가했다. 운영 적용은 GitHub Integration에서 확인한다. `00800`의 기존 데이터 외래 키 검증은 무결성 사전 확인과 운영 잠금 시간 검토 이후 별도 승인 작업이다. 새 행과 변경 행에는 즉시 제약이 적용된다.
 
 후보 메시지는 `{roomId, matchId, playerId, turn, version, lane}`이다. 브라우저 요청의 발신 좌석은 JWT와 현재 좌석에서 서버가 결정한다. 후보 더미가 실제로 가능한지 검사할 때도 카드나 다른 손패를 응답으로 내보내지 않는다. 브라우저의 직접 Broadcast 쓰기를 거부하고 Edge만 비공개 채널에 게시한다. 첫 후보의 감지는 160ms, 표시 만료는 1.6초다. 이후 후보 변경은 클라이언트에서 약 1초 간격으로 병합한다. Edge에도 토큰별 1초 제한을 두며 이 제한은 함수 인스턴스 안에서 동작한다. 전역 분산 제한과 대규모 부하는 별도 검증 범위다. 후보 전송은 HTTP 요청과 읽기 검증을 사용하며 DB에 기록하지 않는다. 후보가 정지해도 반복 요청을 만들지 않는다.
 
 ## 운영 적용 및 배포 순서
 
-1. 기존 Supabase 프로젝트의 **SQL Editor → New query**를 연다. [한 번에 실행하는 SQL](sql/lifeline-release/apply-from-sql-editor.sql)의 **Raw** 내용을 전부 붙여 넣고 한 번 실행한다. 이 경로는 새 도구 설치가 필요 없다. 이미 확인한 15개 버전과 데이터 무결성을 SQL이 재검사한다. 운영 경기가 진행 중이거나 대상 테이블을 잠글 수 없으면 작업을 중단한다.
-2. 성공하면 `00800 → 00900 → 01000`에 해당하는 결과 3행, 각 행의 `migration_count = 18`, `lifeline_blocked = true`를 확인한다. 세 SQL과 마이그레이션 원장 기록은 같은 트랜잭션에 있다. 오류가 나오면 후속 단계를 멈추고 오류 문구를 확인한다. 잠금 또는 활성 경기 오류는 경기 종료 뒤 재시도할 수 있다. 중복 실행 또는 원장 오류는 **Database → Migrations**에서 상태를 확인한다. 개별 SQL 재실행과 원장 수동 편집은 피한다.
-3. SQL Editor 대신 기존 운영 DB 권한이 있는 CLI로 진행할 경우, 분리된 작업 디렉터리에서 검토 SQL을 정식 버전명으로 준비하고 `supabase db push --linked --dry-run`에서 새 버전 세 개만 확인한다. 기존 활성 경기 및 잠금 영향을 확인한 뒤 한 경로로 적용한다. 운영 검증 뒤 정식 버전 파일을 그대로 포함해 PR #3을 병합한다. **Deploy to production**이 켜져 있으므로 Integration이 같은 버전을 다시 적용하지 않도록 병합 전에 원장 세 건을 대조한다. [선택 수동 백업 절차](lifeline-manual-backup.md)
+1. [백엔드 PR #4](https://github.com/hyojin94-kr/my-arcade/pull/4)를 먼저 병합했다. GitHub Integration의 운영 배포로 `00800 → 00900 → 01000`을 적용한다. `00800`은 경기 진행, 잠금 충돌, 방·경기 불일치가 있으면 중단한다.
+2. 운영 경기 중단 없이 경기가 끝난 뒤 같은 `main`으로 자동 적용을 재시도한다. Supabase 검사 결과와 Realtime·RPC 동작을 확인한다. 성공 판정은 새 버전 세 개가 적용되고 LIFELINE 신규 방이 차단된 상태다.
+3. 자동 적용 경로에서 마이그레이션을 처리한다. SQL Editor 통합 파일은 이전 경로의 기록으로 보존한다. [선택 수동 백업 절차](lifeline-manual-backup.md)
 4. 후보 기능을 출시할 경우 기존 프로젝트에 승인된 `lifeline-intent` 함수를 배포하고, `verify_jwt`를 함수 외부의 게이트웨이에서 끈다. 함수 안의 PostgREST가 실제 JWT와 해당 좌석을 검증한다. 공개 origin은 `https://hyojin94-kr.github.io`다. 운영 브라우저에 서비스 역할 키를 전달하지 않는다. 권한·구독 검증을 통과한 경우에만 `shared/config.js`의 `config`에 `lifelinePreview: true`를 추가한다. 후보 서비스 검증이 더 필요하면 그 플래그를 비워 두고 본 경기 출시를 진행할 수 있다.
 5. 운영 SQL 적용 후 외부에 공유하지 않는 로컬 웹 작업 트리에서 LIFELINE 카탈로그의 두 출시 값을 임시로 켜고, 기존 프로젝트의 공개 키로 6nimmt와 LIFELINE 임시 방을 검증한다. 후보 기능도 검증한다면 이 비공개 기간에 Edge 함수의 `LIFELINE_ORIGIN`을 테스트 사이트 주소로 지정하고 검증 직후 운영 origin으로 복원한다. 관리자의 **신규 방 생성 제어**에서 LIFELINE만 허용하고, 두 독립 세션으로 Auth, 카드 제출·보충, 감정표현, 후보 경계, 재대결, 재접속, 방 폐쇄를 확인한다. 테스트가 끝나면 임시 방을 닫고 공개 전에는 다시 차단한다. 확인이 끝난 뒤 `shared/game-catalog.js`의 LIFELINE만 `status:'released'`, `modes.online:true`로 바꾼다. Draft PR #3을 검토 완료 상태로 전환하고 병합한다.
 6. Pages 배포 SHA와 운영 진입점, 캐시가 남은 탭과 새 탭을 확인한 다음 관리자에서 LIFELINE 신규 방을 허용한다. 젝스님트와 LIFELINE 방을 동시에 만들어 게임·방·좌석별 투영이 섞이지 않는지, 모바일과 PC에서 같은 경기 상태인지 확인한다. 기존 탭은 캐시 만료 또는 강력 새로고침으로 확인한다.
