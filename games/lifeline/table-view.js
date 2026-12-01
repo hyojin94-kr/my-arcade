@@ -31,7 +31,7 @@ export function createTable($) {
     lanes = lanesFor(view.settings);
     $('lanes').dataset.size = lanes.length;
     $('lanes').innerHTML = lanes.map(({id,label,icon},index) =>
-      `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}">
+      `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${index && lanes[index-1].id!==id ? 'data-group-start' : ''}>
         <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
         <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>`).join('');
     laneNodes = [...$('lanes').children];

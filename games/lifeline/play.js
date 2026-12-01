@@ -277,10 +277,10 @@ function accept(next) {
       if (steps.some(step => step.type==='draw')) audio.play('deal');
     }
     steps = [];
-  } else if (steps.length && steps.length+effects.waiting>14) {
+  } else if (steps.length && steps.length+effects.waiting>(next.result ? 6 : 14)) {
     // A long catch-up starts at the last few public actions instead of replaying a round.
     effects.clear();
-    steps = steps.slice(-8);
+    steps = steps.slice(next.result ? -3 : -8);
     const actions = steps.filter(step => step.type==='place').length;
     board.reset({...next,history:next.history.slice(0,next.history.length-actions)});
     const replayDraws = steps.reduce((sum,step) => sum+(step.type==='draw' ? step.count : 0),0);

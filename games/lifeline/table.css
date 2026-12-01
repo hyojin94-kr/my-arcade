@@ -1,6 +1,6 @@
 :root {
   --ll-ink:#101826; --ll-panel:#192335; --ll-line:#746046; --ll-light:#efdeb6;
-  --ll-aqua:#afdac8; --ll-plum:#ecc1d1; --ll-target:#f1d799; --ll-felt:#141d2a;
+  --ll-target:#f1d799; --seat-tint:#e4bb79;
 }
 body { background:radial-gradient(ellipse at 60% 7%,#233248,#101826 58%,#0c111b); }
 .ll-shell { padding-block:clamp(14px,3vw,36px) max(24px,env(safe-area-inset-bottom)); }
@@ -48,7 +48,7 @@ body { background:radial-gradient(ellipse at 60% 7%,#233248,#101826 58%,#0c111b)
 .ll-seats-left { grid-area:left; }
 .ll-seats-right { grid-area:right; }
 .ll-seat {
-  --seat-tint:#e4bb79; display:flex; gap:.45rem; align-items:center; max-width:170px; min-width:0;
+  display:flex; gap:.45rem; align-items:center; max-width:170px; min-width:0;
   padding:.33rem .57rem; border:1px solid #86948951; border-radius:8px; background:#111e22d9;
   color:#f5eee0; line-height:1.17; transition:background .16s,border-color .16s,box-shadow .16s;
 }
@@ -115,10 +115,14 @@ body { background:radial-gradient(ellipse at 60% 7%,#233248,#101826 58%,#0c111b)
   content:""; position:absolute; inset:5px; z-index:-1; border:1px solid #a288583f; border-radius:4px;
   background:radial-gradient(ellipse at 50% 48%,#fdf5df 20%,transparent 89%);
 }
-.ll-face::after {
-  content:attr(data-number); position:absolute; inset:.24em auto auto .38em; color:#505047;
+.ll-face::after,.ll-corner { position:absolute; inset:0; pointer-events:none; }
+.ll-corner::after {
+  content:attr(data-number); position:absolute; color:#505047;
   font:650 clamp(.52rem,13cqw,.85rem)/1.25 system-ui,sans-serif; font-variant-numeric:tabular-nums;
 }
+.ll-face::after { inset:.24em auto auto .38em; }
+.ll-corner { position:absolute; inset:0; pointer-events:none; }
+.ll-corner::after { inset:auto .38em .24em auto; transform:rotate(180deg); }
 .ll-value { color:inherit; font:700 clamp(1rem,52cqw,3.6rem)/.95 var(--serif); letter-spacing:-.045em; font-variant-numeric:lining-nums tabular-nums; }
 .ll-face[data-number^="-"] .ll-value, .ll-wide .ll-value { font-size:clamp(1rem,37cqw,2.7rem); }
 .ll-face[data-number^="-"] .ll-value { letter-spacing:-.06em; }
@@ -206,13 +210,9 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 .ll-held-card { inset:0 auto auto 0; will-change:transform; z-index:18; }
 .ll-held-card .ll-face { box-shadow:0 2px #9a8058,0 14px 25px #0009; }
 .ll-intent {
-  --seat-tint:#e4bb79; position:absolute; width:min(62%,var(--pile-width)); top:22%; left:50%; opacity:.83;
+  position:absolute; width:min(62%,var(--pile-width)); top:22%; left:50%; opacity:.83;
   transform:translateX(-52%) rotate(-8deg); pointer-events:none; outline:2px solid var(--seat-tint); outline-offset:1px;
 }
-.ll-intent[data-owner="1"] { --seat-tint:#8bd5c6; }
-.ll-intent[data-owner="2"] { --seat-tint:#daabbf; }
-.ll-intent[data-owner="3"] { --seat-tint:#a4bdeb; }
-.ll-intent[data-owner="4"] { --seat-tint:#c5d597; }
 
 .ll-flight .ll-back,.ll-turnover .ll-back { width:100%; }
 .ll-flight,.ll-turnover { transform-origin:top left; }
@@ -220,11 +220,6 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 .ll-turnover > * { position:absolute; inset:0; backface-visibility:hidden; }
 .ll-turnover > .ll-face { transform:rotateY(180deg); }
 .ll-card[data-arriving] { visibility:hidden; }
-.ll-stack-card { --seat-tint:#e4bb79; }
-.ll-stack-card[data-owner="1"] { --seat-tint:#8bd5c6; }
-.ll-stack-card[data-owner="2"] { --seat-tint:#daabbf; }
-.ll-stack-card[data-owner="3"] { --seat-tint:#a4bdeb; }
-.ll-stack-card[data-owner="4"] { --seat-tint:#c5d597; }
 .ll-stack-card[data-recent] { outline:2px solid var(--seat-tint); box-shadow:0 0 15px var(--seat-tint),0 2px #9a8058; }
 .ll-stack-card[data-recent][data-play="return"] { outline:2px dashed #ffe1a0; box-shadow:0 0 19px #e3a748,0 2px #9a8058; }
 
@@ -233,3 +228,8 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
   [data-layout=desktop] #turn-actions { justify-content:center; }
 }
 @media (max-width:510px) { .ll-details { grid-template-columns:minmax(0,1fr); } }
+
+.ll-lanes[data-size="4"] .ll-lane[data-group-start]::before {
+  content:""; position:absolute; inset:12% auto 14% calc(-.5 * clamp(5px,1.1vw,15px)); width:1px;
+  background:linear-gradient(transparent,#d9c3874a,transparent); pointer-events:none;
+}
