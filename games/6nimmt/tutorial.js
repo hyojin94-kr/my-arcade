@@ -1,16 +1,20 @@
 import { advanceRound, bull, chooseNpcCard, createMatch, matchView, resolve, rowScore, submitCard, submitRow, targetRow } from './rules.js';
 import { accent, cardBody, createPresenter } from './presentation.js';
 import { predictPlacement } from './strategy.js';
-import { gameAudio } from '../../shared/audio.js';
+import { sixNimmtAudio } from './audio.js';
+import { createPageScope } from '../../shared/page-scope.js';
 import { preferences } from '../../shared/preferences.js';
+import { gamePreferences } from './preferences.js';
 
 const $ = id => document.getElementById(id);
-const audio = gameAudio(() => preferences().sound);
-document.addEventListener('pointerdown',()=>audio.unlock());
-document.addEventListener('keydown',()=>audio.unlock());
+const { signal } = createPageScope();
+const listener = { signal };
+const audio = sixNimmtAudio(() => preferences().sound);
+document.addEventListener('pointerdown',()=>audio.unlock(),listener);
+document.addEventListener('keydown',()=>audio.unlock(),listener);
 const presenter = createPresenter({
   scores:$('lesson-scores'), board:$('lesson-board'), reveal:$('lesson-reveal'),
-  layer:document.body, audio, speed:()=>preferences().speed,
+  layer:document.body, audio, speed:()=>gamePreferences().speed,
 });
 const players = [{id:'learner',name:'나',level:'human'},{id:'npc',name:'연습 NPC',level:'normal'}];
 const opening = [[8],[17],[35],[63]];
@@ -25,6 +29,7 @@ const lessons = [
 ];
 let index = 0;
 let stage;
+signal.addEventListener('abort', () => { stage?.abort(); audio.dispose(); },{ once:true });
 let choice = 26;
 let practice;
 let pendingRow;
@@ -171,7 +176,7 @@ $('lesson-hand').addEventListener('click',event=>{
     $('lesson-act').innerHTML = button('카드 확정','practice');
     $('lesson-act').dataset.card = card;
   }
-});
+},listener);
 
 $('lesson-act').addEventListener('click',event=>{
   switch(event.target.closest('[data-lesson]')?.dataset.lesson) {
@@ -181,7 +186,7 @@ $('lesson-act').addEventListener('click',event=>{
     case 'practice': revealTurn(practice,Number($('lesson-act').dataset.card),true); break;
     case 'restart': index=0; show(); break;
   }
-});
+},listener);
 
 $('lesson-board').addEventListener('click',async event=>{
   const button = event.target.closest('[data-action="take"]');
@@ -210,7 +215,7 @@ $('lesson-board').addEventListener('click',async event=>{
       if (index===5) note(`${row+1}번 줄의 합계는 ${cost}점입니다. 3번 카드만 그 줄에 남았습니다.`);
     }
   }
-});
+},listener);
 
 $('lesson-prev').onclick = () => { index--; show(); };
 $('lesson-next').onclick = () => { index++; show(); };

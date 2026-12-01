@@ -1,23 +1,34 @@
 const key = 'my-arcade-player-preferences';
 export const layouts = { auto:'자동 감지', desktop:'PC 레이아웃', portrait:'모바일 세로모드', landscape:'모바일 가로모드' };
-export const defaults = { layout:'auto', sound:true, speed:1500, prediction:true, reactions:true };
+const defaults = { layout:'auto', sound:true, reactions:true };
+
+export function readStorage(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  } catch { return {}; }
+}
+
+export function writeStorage(key, value) {
+  try { localStorage.setItem(key,JSON.stringify(value)); }
+  catch { /* The current page can still use the selection. */ }
+}
 
 export function preferences() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key)) ?? {};
-    return {
-      layout: Object.hasOwn(layouts,saved.layout) ? saved.layout : defaults.layout,
-      speed: [650,1500,2400].includes(saved.speed) ? saved.speed : defaults.speed,
-      sound: typeof saved.sound === 'boolean' ? saved.sound : defaults.sound,
-      prediction: typeof saved.prediction === 'boolean' ? saved.prediction : defaults.prediction,
-      reactions: typeof saved.reactions === 'boolean' ? saved.reactions : defaults.reactions,
-    };
-  } catch { return { ...defaults }; }
+  const saved = readStorage(key);
+  return {
+    layout: Object.hasOwn(layouts,saved.layout) ? saved.layout : defaults.layout,
+    sound: typeof saved.sound === 'boolean' ? saved.sound : defaults.sound,
+    reactions: typeof saved.reactions === 'boolean' ? saved.reactions : defaults.reactions,
+  };
 }
 
 export function setPreference(name,value) {
-  try { localStorage.setItem(key,JSON.stringify({ ...preferences(), [name]:value })); }
-  catch { /* The current page can still use the selection. */ }
+  if (Object.hasOwn(defaults,name)) writeStorage(key,{ ...readStorage(key), [name]:value });
+}
+
+export function gamePreferenceKey(id) {
+  return `my-arcade:${id}:preferences:v1`;
 }
 
 export function layoutFor(choice,{width,height,touch}) {
@@ -26,7 +37,7 @@ export function layoutFor(choice,{width,height,touch}) {
   return width < 760 || touch && width < 960 ? 'portrait' : 'desktop';
 }
 
-export function bindLayout(select, onChange = () => {}) {
+export function bindLayout(select, onChange = () => {}, signal) {
   if (!select) return;
   let choice = preferences().layout;
   let previousWidth;
@@ -34,6 +45,7 @@ export function bindLayout(select, onChange = () => {}) {
   let previous;
   const fullscreen = document.getElementById('enter-fullscreen');
   const hint = document.getElementById('landscape-hint');
+  const listener = { signal };
   const touch = matchMedia('(pointer: coarse), (any-pointer: coarse)');
   select.innerHTML = Object.entries(layouts).map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
   select.value = choice;
@@ -57,11 +69,11 @@ export function bindLayout(select, onChange = () => {}) {
     choice = select.value;
     setPreference('layout',choice);
     apply();
-  });
-  addEventListener('resize',apply);
-  document.addEventListener('fullscreenchange',apply);
-  window.visualViewport?.addEventListener('resize',apply);
-  touch.addEventListener?.('change',apply);
+  },listener);
+  addEventListener('resize',apply,listener);
+  document.addEventListener('fullscreenchange',apply,listener);
+  window.visualViewport?.addEventListener('resize',apply,listener);
+  touch.addEventListener?.('change',apply,listener);
   if (fullscreen) fullscreen.addEventListener('click',async () => {
     try {
       if (document.fullscreenElement) {
@@ -73,19 +85,20 @@ export function bindLayout(select, onChange = () => {}) {
     } catch {
       if (hint) hint.hidden = false;
     }
-  });
+  },listener);
   apply();
 }
 
-export function bindPreference(id,name,onChange = () => {}) {
+export function bindPreference(id,name,onChange = () => {}, options = {}) {
+  const { read = preferences, write = setPreference, signal } = options;
   const field = document.getElementById(id);
   if (!field) return;
-  const value = preferences()[name];
+  const value = read()[name];
   if (field.type === 'checkbox') field.checked = value;
   else field.value = value;
   field.addEventListener('change',() => {
     const next = field.type === 'checkbox' ? field.checked : Number(field.value);
-    setPreference(name,next);
+    write(name,next);
     onChange(next);
-  });
+  },{ signal });
 }
