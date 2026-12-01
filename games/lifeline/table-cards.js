@@ -1,0 +1,23 @@
+const visibleCards = 4;
+
+export function cardFace(card, classes = '', attributes = '') {
+  return `<span class="ll-face ${classes}" data-number="${card}" ${attributes}>
+    <span class="ll-value">${card}</span>
+  </span>`;
+}
+
+export function stackCards(anchor, events) {
+  const tail = events.slice(-visibleCards);
+  const cards = tail.length<visibleCards ? [{card:anchor,anchor:true},...tail] : tail;
+  return cards.map(({card,anchor:anchorCard,kind,seat},i) => {
+    const top = i===cards.length-1;
+    return cardFace(card,`ll-stack-card${top ? ' ll-top' : ''}${anchorCard ? ' ll-anchor' : ''}`,
+      `style="--pile-offset:${i}" aria-hidden="true"${top && kind ? ` data-play="${kind}" data-owner="${seat}"` : ''}`);
+  }).join('');
+}
+
+export function laneEvents(history, size) {
+  const piles = Array.from({length:size}, () => []);
+  for (const event of history) piles[event.lane].push(event);
+  return piles;
+}

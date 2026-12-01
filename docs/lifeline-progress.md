@@ -46,3 +46,7 @@ npm run dev -- --port 3000
 python3 tests/lifeline-browser.py http://127.0.0.1:3000/
 npm run test:browser -- http://127.0.0.1:3000/ --check-core
 ```
+
+## Phase 1 카드 테이블 개선
+
+기준은 `e8bfcd05ac7972f3f9aac50798f639231a83db39`다. 같은 4줄·5인 설정을 PC, 390×844, 844×390에서 캡처했다. 테이블과 손패가 같은 세로형 카드 앞면을 쓰고 최근 카드 4장까지 오프셋으로 쌓인다. 이어서 테이블과 좌석을 배치한다.
