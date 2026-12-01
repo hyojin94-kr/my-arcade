@@ -23,7 +23,7 @@ test('Mock routes by the stored game, preserves old rooms and imports only the r
     return { getItem:key => values.get(key) ?? null, setItem:(key,value) => values.set(key,value) };
   };
   const locks = { request:async (_key,run) => run() };
-  const globals = { localStorage:storage(), sessionStorage:storage(), navigator:{ locks } };
+  const globals = { localStorage:storage(), sessionStorage:storage(), navigator:{ locks }, window:new EventTarget() };
   for (const [key,value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis,key);
     Object.defineProperty(globalThis,key,{ value, configurable:true });
@@ -74,9 +74,24 @@ test('Mock routes by the stored game, preserves old rooms and imports only the r
     await backend.command('ready',room.code,{ ready:true });
     await backend.command('start',room.code);
   }
-  await backend.command('increment',first.code,{ game:'6nimmt' });
+  const key = 'my-arcade-mock-rooms-v1';
+  let notified = 0;
+  const stop = backend.watch(first,() => { notified++; },() => {});
+  const emitCommand = async room => {
+    const oldValue = localStorage.getItem(key);
+    await backend.command('increment',room.code,{ game:'6nimmt' });
+    window.dispatchEvent(Object.assign(new Event('storage'),{ key,oldValue,newValue:localStorage.getItem(key) }));
+  };
+  assert.equal(notified,1);
+  await emitCommand(second);
+  assert.equal(notified,1);
+  await emitCommand(first);
+  assert.equal(notified,2);
+  stop();
+  await emitCommand(second);
+  assert.equal(notified,2);
   assert.equal((await backend.snapshot(first.code,true)).match.counter,1);
-  assert.equal((await backend.snapshot(second.code,true)).match.counter,0);
+  assert.equal((await backend.snapshot(second.code,true)).match.counter,2);
   assert.deepEqual(loaded,['test-game']);
   assert.deepEqual((await backend.list('6nimmt')).map(room => room.code),['LEGACY']);
   assert.deepEqual(loaded,['test-game']);

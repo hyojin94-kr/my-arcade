@@ -146,6 +146,7 @@ function setupFields() {
 }
 
 function resetDisplay() {
+  offlineMatch = undefined;
   rendering?.abort();
   rendering = undefined;
   if (dialog.open) dialog.close();

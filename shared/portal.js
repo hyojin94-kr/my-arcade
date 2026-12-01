@@ -8,7 +8,7 @@ const hero = document.querySelector('#featured');
 const onlineLabel = onlineConfigured ? '온라인 대기실' : '온라인 체험';
 const modeLabels = { single:'싱글', local:'로컬', online:'온라인' };
 const badges = game => [game.category, game.players, game.duration]
-  .map(value => `<span>${html(value)}</span>`).join('');
+  .filter(Boolean).map(value => `<span>${html(value)}</span>`).join('');
 
 if (featured) hero.innerHTML = `
   <img class="hero-art" src="${html(featured.thumbnail)}" alt="" fetchpriority="high">

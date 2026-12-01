@@ -7,7 +7,11 @@ export const games = [
     edition: 'DELUXE',
     category: '전략 카드',
     players: '1–6인',
-    seatLimits: { local: [1,6], online: [2,6] },
+    seatLimits: {
+      single: { humans:[1,1], total:[6,6] },
+      local: { humans:[2,2], total:[6,6] },
+      online: { humans:[1,6], total:[2,6] },
+    },
     duration: '약 15분',
     description: '숫자 카드를 동시에 공개하고 작은 수부터 줄에 놓으세요. 여섯 번째 카드를 놓는 사람이 그 줄의 벌점을 가져갑니다.',
     path: './games/6nimmt/',
