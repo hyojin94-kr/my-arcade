@@ -117,4 +117,10 @@ JavaScript 47개, 기존 LIFELINE 브라우저, Phase 1 및 Phase 2 브라우저
 
 PostgreSQL 17.12의 격리된 DB 두 개에서 합성 Auth 사용자·연결 신원·관리자와 진행 중인 젝스님트 경기를 사용했다. 동일 스냅샷 기준의 `pg_dump`, 역할 덤프, 체크섬 검증과 선택 복원을 실행했다. 원본과 복원본의 앱·Auth 행 수, 15개 마이그레이션 기록, RPC, RLS, 권한, Realtime 게시 설정이 일치했다. 복원된 경기 스냅샷과 관리자 RPC가 응답했다. `npm test` 47개와 `npm run test:sql`도 통과했다. 복구 리허설 범위는 합성 데이터의 DB 복구다. 실제 운영 백업 파일, 호스팅 프로젝트 설정, Storage 파일 및 기존 Auth 세션의 복구 결과는 아직 확인할 수 없다.
 
-운영 관리자는 [수동 백업·격리 복구 절차](lifeline-manual-backup.md)에 따라 체크섬, 복구 검증 및 기존 GitHub Integration 설정을 확인한다. 확인과 명시적 운영 승인 후에 [운영 적용 순서](lifeline-online-release.md#운영-승인-이후-순서)로 이어간다.
+운영 관리자는 [수동 백업·격리 복구 절차](lifeline-manual-backup.md)에 따라 체크섬, 복구 검증 및 기존 GitHub Integration 설정을 확인한다. 확인과 명시적 운영 승인 후에 [운영 적용 순서](lifeline-online-release.md#운영-적용-및-배포-순서)로 이어간다.
+
+## 프로토타입 운영 적용 준비
+
+이번 배포는 전체 운영 백업과 격리 복구 확인을 선행 조건으로 두지 않는다. 운영 관리자가 GitHub Integration의 기존 저장소, 작업 경로 `.`, 프로덕션 브랜치 `main`, Deploy to production 켜짐, 자동 브랜칭 비활성, 브랜치 한도 0을 확인했다. 운영 검증 뒤 프런트엔드와 정식 마이그레이션 파일을 함께 병합하는 순서다.
+
+운영 DB 권한이 없는 환경에서 실행할 수 있도록 [SQL Editor 적용 파일](sql/lifeline-release/apply-from-sql-editor.sql)을 준비했다. 15개 기존 버전과 데이터 무결성을 확인하고 활성 경기가 있거나 필요한 잠금을 얻지 못하면 중단한다. 세 SQL과 원장 기록을 한 트랜잭션으로 적용한다. 격리 PostgreSQL에서 활성 경기 차단, 마지막 원장 기록 오류 발생 시 전체 롤백, 정상 적용, 중복 실행 차단을 검증했다. Supabase CLI dry-run은 적용 전 세 파일을, 적용 후에는 미적용 파일이 없음을 반환했다. 이 단계의 운영 SQL과 Edge 적용과 실제 온라인 검증은 대기 중이다. [운영 적용 순서](lifeline-online-release.md#운영-적용-및-배포-순서)

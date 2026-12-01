@@ -1,6 +1,6 @@
 # LIFELINE 출시 전 Supabase 수동 백업
 
-기존 Free Plan 프로젝트에서 진행한다. 운영자가 확인한 결과는 `main`과 같은 마이그레이션 15개, 방·경기 연결 불일치 0건씩, 명령·스냅샷·감정표현·Realtime 확인 성공이다. 온라인 개발 기준은 `0857b227a7cfa18dbfc62dee05dc6c0ea2e98e0c`다. 아래 백업을 새 격리 DB에 복원해 확인하고 운영 변경 승인을 받기 전까지 LIFELINE SQL 적용과 운영 배포를 보류한다. [Draft PR #3](https://github.com/hyojin94-kr/my-arcade/pull/3)
+기존 Free Plan 프로젝트에서 진행한다. 운영자가 확인한 결과는 `main`과 같은 마이그레이션 15개, 방·경기 연결 불일치 0건씩, 명령·스냅샷·감정표현·Realtime 확인 성공이다. 온라인 개발 기준은 `0857b227a7cfa18dbfc62dee05dc6c0ea2e98e0c`다. 현재 프로토타입 배포에서 이 절차는 선택 사항이다. [Draft PR #3](https://github.com/hyojin94-kr/my-arcade/pull/3)
 
 ## 1. 방법과 복구 범위 확인
 
@@ -116,4 +116,4 @@ diff -u "$BACKUP_DIR/source-check.txt" "$BACKUP_DIR/restored-check.txt"
 2. **Deploy to production**이 켜져 있으면 `main`의 푸시·병합이 Supabase 배포를 시작할 수 있다. 적용 전 마이그레이션이 원장 기준으로 실행되므로, 승인된 SQL 적용 순서를 기존 운영 담당자와 먼저 맞춘다. 꺼져 있으면 별도 승인된 DB 적용 절차를 따른다.
 3. GitHub 저장소의 **Settings → Pages**에서 배포 원본을 확인한다. 저장소 기준은 **Deploy from a branch → main → /(root)**다. Supabase 자동 배포와 Pages 자동 게시를 각각 확인한다. [Supabase GitHub Integration](https://supabase.com/docs/guides/deployment/branching/github-integration) · [GitHub Pages 게시 원본](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-운영 관리자는 체크섬, 격리 복구와 서비스 검증의 통과 여부, 원장 15개, 별도 복원이 필요한 항목 및 자동 배포 설정만 공유한다. 확인 후 [운영 적용 순서](lifeline-online-release.md#운영-승인-이후-순서)로 이어간다.
+백업을 실행한 경우 운영 관리자는 체크섬, 격리 복구와 서비스 검증의 통과 여부, 원장 15개, 별도 복원이 필요한 항목 및 자동 배포 설정만 공유한다. [운영 적용 순서](lifeline-online-release.md#운영-적용-및-배포-순서)
