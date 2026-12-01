@@ -255,3 +255,9 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 .ll-action-meta[data-play=return] { color:#f1d295; }
 .ll-stack-card[data-owner-age=current]:not([data-recent]) { outline:1px solid color-mix(in srgb,var(--seat-tint) 74%,#5c4b30); }
 .ll-stack-card[data-owner-age=previous]:not([data-recent]) { outline:1px solid color-mix(in srgb,var(--seat-tint) 49%,#5c4b30); }
+
+#turn-progress { line-height:1.24; }
+#turn-submissions { color:#fff0cd; font-weight:650; }
+#turn-maximum { color:#c6cbbf; font-size:.84em; }
+#turn-requirement { display:block; margin-top:.2em; font-size:.86em; font-weight:550; }
+#turn-progress[data-ready=true] #turn-requirement { color:#b9e5c4; }

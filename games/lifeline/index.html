@@ -91,13 +91,13 @@
         <p id="last-event" class="ll-last"></p>
       </div>
       <section class="ll-panel ll-hand-panel" aria-labelledby="hand-title">
-        <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div></div><span id="turn-progress"></span></div>
+        <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div></div><div id="turn-progress" aria-live="polite"><span id="turn-submissions"></span><span id="turn-maximum"></span><strong id="turn-requirement"></strong></div></div>
         <div id="hand" class="ll-hand"></div>
         <div id="handoff" class="ll-handoff" hidden>
           <p id="handoff-label"></p><button id="reveal" class="button primary" type="button">내 손패 보기</button>
         </div>
         <div class="actions" id="turn-actions">
-          <button type="button" id="end-turn" class="button primary">턴 종료</button>
+          <button type="button" id="end-turn" class="button primary" aria-describedby="turn-requirement">턴 종료</button>
           <button type="button" id="hint" class="button secondary">힌트</button>
           <button type="button" id="open-signals" class="button secondary">협력 신호</button>
           <button type="button" id="open-emojis" class="button secondary" hidden>감정표현</button>

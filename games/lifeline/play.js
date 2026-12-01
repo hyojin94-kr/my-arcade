@@ -1,8 +1,9 @@
 import { localGameTesting } from '../../shared/local-game-testing.js';
-import { SIGNALS, newMatch, applyAction, projection, placement, auditState, canEnd, hasCapacity, minimumToEnd, expireTurn } from './rules.js';
+import { SIGNALS, newMatch, applyAction, projection, placement, auditState, hasCapacity, expireTurn } from './rules.js';
 import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
 import { createTable } from './table-view.js';
+import { paintTurnProgress } from './turn-view.js';
 import { actionLabel, pileHistory, placementNames as kinds } from './table-history.js';
 import { installDrag } from './table-drag.js';
 import { mockPileIntent } from './table-intent.js';
@@ -209,8 +210,9 @@ function renderReplay() {
 on($('replay-prev'),'click',() => { replayStep--; renderReplay(); });
 on($('replay-next'),'click',() => { replayStep++; renderReplay(); });
 
-const ownTurn = () => view && !view.result && view.own===view.seat && !cover && !busy &&
+const yourTurn = () => view && !view.result && view.own===view.seat && !cover &&
   !view.players[view.seat].substitute && view.players[view.seat].level==='human';
+const ownTurn = () => yourTurn() && !busy;
 const playing = () => ownTurn() && hasCapacity(view);
 const highlight = () => { if (view) board.highlights(view,dragCard ?? selected,playing(),settings.assist || dragCard!==null,dragLane); };
 
@@ -229,15 +231,13 @@ function render() {
   board.updateSeats(view,bottom);
   highlight();
   board.updateTurn(view.turn);
-  const minimum = minimumToEnd(view,view.players[view.seat].count);
-  $('turn-progress').textContent = `${view.placed}${rules.unlimited ? '' : '/'+rules.max}장 · 최소 ${minimum}장`;
+  paintTurnProgress($,view,yourTurn(),acting);
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
   $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
   board.updateHand(view,playing(),selected);
   $('handoff').hidden = !cover;
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
-  $('end-turn').disabled = !acting || !canEnd(view);
   $('hint').disabled = !playing();
   $('open-signals').hidden = !rules.signaling;
   $('open-emojis').hidden = $('emoji-actions').hidden || rules.signaling;
