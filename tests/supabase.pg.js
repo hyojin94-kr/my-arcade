@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { chooseNpcCardSeeded } from '../games/6nimmt/npc.js';
+import { applyAction,expireTurn,newMatch,projection } from '../games/lifeline/rules.js';
+import { chooseMove } from '../games/lifeline/npc.js';
+import { readRules } from '../games/lifeline/settings.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
 const [host, guest, outsider] = users;
 const withCoreDraft = process.argv.includes('--core-draft');
+const withLifelineDraft = process.argv.includes('--lifeline-draft');
 
 test('PostgreSQL migrations enforce membership, card privacy and authoritative rounds', async t => {
   const db = new PGlite();
@@ -34,6 +38,9 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     }
     if (withCoreDraft) {
       await db.exec(await readFile(new URL('../docs/sql/arcade-core-multi-game.draft.sql',import.meta.url),'utf8'));
+    }
+    if (withLifelineDraft) {
+      await db.exec(await readFile(new URL('../docs/sql/lifeline.draft.sql',import.meta.url),'utf8'));
     }
     for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
 
@@ -374,7 +381,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const otherGame=await json(
       "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date,'test-game') as result", [],
     );
-    assert.deepEqual(otherGame.games.map(game=>game.id),['6nimmt','test-game']);
+    assert.deepEqual(otherGame.games.map(game=>game.id),withLifelineDraft ? ['6nimmt','lifeline','test-game'] : ['6nimmt','test-game']);
     assert.deepEqual(otherGame.usage.map(game=>game.game),['test-game']);
     assert.equal(otherGame.usage[0].rpc,0);
     assert.equal(counted.rpc-baseline.rpc,5);
@@ -615,7 +622,96 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await login(outsider);
     await assert.rejects(command('item',itemRoom.code,request),/현재 게임/);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
+    if (withLifelineDraft) await checkLifeline({db,login,json,command,snapshot,t,legacyCode:itemRoom.code});
   } finally {
     await db.close();
   }
 });
+
+async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
+  const game = 'lifeline';
+  const custom = {first:0,last:8,lines:1,rises:0,falls:1,relay:false,anchors:[9],handSizes:[3,3,2,2,1],
+    refill:'immediate',reverse:false,charging:false,signaling:false,min:2,max:2,emptyMin:1,turnEnd:'automatic',timed:true,seconds:5};
+  await db.exec('reset role');
+  const rules = readRules(custom,1);
+  assert.deepEqual(await json('select arcade_private.lifeline_rules($1::jsonb,1) as result',[JSON.stringify(custom)]),rules);
+  assert.deepEqual(await json("select arcade_private.lifeline_rules('{}',1) as result",[]),readRules());
+  const players = [{id:host,name:'방장',level:'human'}];
+  const match = '90000000-0000-4000-8000-000000000001';
+  let shuffleStep = 0;
+  const js = newMatch(match,players,rules,() => shuffleStep++===0 ? 0.7 : 0.999,1000);
+  let sql = await json('select arcade_private.lifeline_deal($1,$2::jsonb,$3::jsonb,1000,$4::integer[]) as result',
+    [match,JSON.stringify(players),JSON.stringify(rules),[0,1,2,3,4,5,8,7,6]]);
+  assert.deepEqual(sql,js);
+  const leases = {[host]:120000};
+  const drive = async (state,now) => {
+    const driven = await json('select arcade_private.lifeline_drive($1::jsonb,$2) as result',[JSON.stringify({...state,leases}),now]);
+    assert.deepEqual(driven.leases,leases);
+    delete driven.leases;
+    return driven;
+  };
+  const sqlAction = (state,seat,action,payload,now) => json(
+    'select arcade_private.lifeline_apply($1::jsonb,$2,$3,$4::jsonb,$5) as result',
+    [JSON.stringify(state),seat,action,JSON.stringify({version:state.version,...payload}),now],
+  );
+  assert.ok(expireTurn(js,6000));
+  sql = await drive(sql,6000);
+  assert.deepEqual(sql,js);
+  for (const card of [6,5,4,3,2,1,0]) {
+    sql = await sqlAction(sql,0,'place',{card,lane:0},6100);
+    applyAction(js,host,{type:'place',card,lane:0,version:js.version},6100);
+    assert.deepEqual(sql,js);
+  }
+  assert.equal(sql.result,'cleared');
+
+  const second = newMatch(match,[{...players[0],level:'npc'}],{reverseMode:'exact',reverseGap:4,signalLimit:2},() => 0.999,1000);
+  for (const [type,payload] of [['signal',{key:'help',lane:null}],['place',{card:72,lane:0}],['place',{card:68,lane:0}]]) {
+    const next = await sqlAction(second,0,type,payload,1050);
+    applyAction(second,host,{type,version:second.version,...payload},1050);
+    assert.deepEqual(next,second);
+  }
+  const view = projection(second,host);
+  const npc = chooseMove(view);
+  const sqlNpc = await json('select arcade_private.lifeline_npc($1::jsonb,$2,$3::jsonb,$4::jsonb,$5::jsonb,false) as result',
+    [JSON.stringify(view.tops),view.charge,JSON.stringify(view.hand),JSON.stringify(view.settings),JSON.stringify(view.signals)]);
+  assert.deepEqual(sqlNpc,npc && {card:npc.card,lane:npc.lane});
+
+  await login(null);
+  await assert.rejects(command('create',null,{game}),/permission denied/);
+  await login(host);
+  await assert.rejects(command('create',null,{game,rules:{lines:4}}),/합이 전체 줄 수/);
+  await assert.rejects(command('create',null,{game,rules:{last:4}}),/카드가 부족/);
+  await assert.rejects(command('create',null,{game,rules:{lines:3.2}}),/숫자 범위/);
+  await assert.rejects(command('create',null,{game,rules:{anchors:{}}}));
+  const room = await command('create',null,{game,listed:true});
+  await command('settings',room.code,{game,rules:{charging:false}});
+  await assert.rejects(command('join',legacyCode,{game}),/없거나 만료/);
+  await login(guest);
+  await assert.rejects(command('join',room.code,{game:'6nimmt'}),/없거나 만료/);
+  await assert.rejects(snapshot(room.code),/이 방에 참가/);
+  await command('join',room.code,{game});
+  await assert.rejects(command('settings',room.code,{game,rules:custom}),/방장만/);
+  await command('ready',room.code,{game,ready:true});
+  await login(host);
+  await command('ready',room.code,{game,ready:true});
+  await command('start',room.code,{game});
+  const hostView = (await snapshot(room.code)).match;
+  assert.equal(hostView.settings.charging,false);
+  assert.ok(!('deck' in hostView || 'hands' in hostView || 'leases' in hostView));
+  await assert.rejects(db.exec('select state from public.arcade_matches'),/permission denied/);
+  await assert.rejects(db.exec('select arcade_private.lifeline_defaults()'),/permission denied/);
+  await assert.rejects(command('settings',room.code,{game,rules:custom}),/대기 중인/);
+  const action = {game,matchId:hostView.id,version:hostView.version,card:hostView.hand[0],lane:0};
+  await login(guest);
+  const guestView = (await snapshot(room.code)).match;
+  assert.equal(guestView.hand.length,5);
+  assert.ok(guestView.hand.every(card => !hostView.hand.includes(card)));
+  await assert.rejects(command('place',room.code,action),/현재 차례/);
+  await login(host);
+  await assert.rejects(command('place',room.code,{...action,matchId:match}),/진행 중인 경기/);
+  await command('place',room.code,action);
+  await assert.rejects(command('place',room.code,action),/상태가 바뀌었습니다/);
+  await login(outsider);
+  await assert.rejects(snapshot(room.code),/이 방에 참가/);
+  t.diagnostic('Lifeline SQL validated settings and JS parity, private hands/deck, scoped room and match IDs, versions, turn and host permissions.');
+}
