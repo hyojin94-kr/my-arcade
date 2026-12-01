@@ -37,6 +37,7 @@ catch { localRules = readRules(); }
 const duration = { slow:690,normal:420,fast:210,instant:0 };
 const settings = {
   motion:Object.hasOwn(duration,raw.motion) ? raw.motion : 'normal',
+  handOrder:['asc','desc'].includes(raw.handOrder) ? raw.handOrder : 'deal',
   volume:Number.isFinite(raw.volume) ? Math.min(100,Math.max(0,raw.volume)) : 70,
   assist:raw.assist!==false,hints:raw.hints!==false,contrast:raw.contrast===true,
   total:Number.isInteger(raw.total) && raw.total>=1 && raw.total<=5 ? raw.total : 1,
@@ -64,9 +65,10 @@ const historyPanel = pileHistory({lanes:$('lanes'),panel:$('pile-history'),event
 let resyncing = false, paintedResult;
 const placementSound = ({kind}) => audio.play(kind==='forward' ? 'place' : kind);
 const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:motion,
-  onPlace:event => { placementSound(event); showLast(event); historyPanel.refresh(); },onDraw:() => audio.play('deal'),onIdle:() => {
+  onPlace:event => { placementSound(event); showLast(event); historyPanel.refresh(); },onDraw:() => audio.play('deal'),onReveal:updateSortControl,onIdle:() => {
     if (!view) return;
     board.deck(view.remaining,cardCount(view.settings));
+    updateSortControl();
     if (view.result) finishResult();
   },
 });
@@ -234,7 +236,7 @@ function render() {
   paintTurnProgress($,view,yourTurn(),acting);
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
   $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
-  board.updateHand(view,playing(),selected);
+  board.updateHand(view,playing(),selected,settings.handOrder);
   $('handoff').hidden = !cover;
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
@@ -263,6 +265,7 @@ function accept(next) {
   const total = cardCount(next.settings);
   const before = continuing && motion() ? board.handPositions() : null;
   let steps = continuing ? tableTransitions(previous,next) : [];
+  let instantDraws = [];
   for (const step of steps) {
     if (step.type!=='place') continue;
     const {card,seat} = step.event;
@@ -284,6 +287,7 @@ function accept(next) {
       if (last) placementSound(last.event);
       if (steps.some(step => step.type==='draw')) audio.play('deal');
     }
+    instantDraws = steps.flatMap(step => step.type==='draw' ? step.faces : []);
     steps = [];
   } else if (steps.length && steps.length+effects.waiting>(next.result ? 6 : 14)) {
     // A long catch-up starts at the last few public actions instead of replaying a round.
@@ -304,6 +308,8 @@ function accept(next) {
     board.arrivals(steps.flatMap(step => step.type==='draw' ? step.faces : []));
     effects.append(steps,total);
   } else if (!effects.pending) board.deck(next.remaining,total);
+  instantDraws.forEach(effects.showDraw);
+  updateSortControl();
   if (before && next.own===previous.own) effects.reflow(before,board.handNodes());
   scheduleNPC();
 }
@@ -347,11 +353,27 @@ async function perform(type, payload = {}, actor = human(), origin) {
     if (room && !signal.aborted) refresh?.();
   } finally { busy = false; }
 }
+function updateSortControl() {
+  $('hand-order').hidden = !view?.hand.length;
+  $('hand-order').disabled = dragCard!==null || board.hasArrivals();
+}
+$('hand-order').value = settings.handOrder;
+on($('hand-order'),'change',event => {
+  if (!view || dragCard!==null || board.hasArrivals()) {
+    event.target.value = settings.handOrder;
+    return;
+  }
+  const before = board.handPositions();
+  settings.handOrder = event.target.value;
+  persistPrefs();
+  board.updateHand(view,playing(),selected,settings.handOrder);
+  effects.reflow(before,board.handNodes());
+});
 function choose(card, focus = true) {
   selected = selected===card ? null : card;
   audio.play('select');
   feedback();
-  board.updateHand(view,playing(),selected);
+  board.updateHand(view,playing(),selected,settings.handOrder);
   highlight();
   if (focus) $('hand').querySelector(`[data-card="${card}"]`)?.focus();
 }
@@ -379,6 +401,7 @@ const drag = installDrag({hand:$('hand'),signal,duration:motion,
     dragCard = card;
     dragLane = lane;
     historyPanel.dragging(card!==null);
+    updateSortControl();
     highlight();
     if (card===null) intent?.cancel();
     else intent?.candidate(lane);

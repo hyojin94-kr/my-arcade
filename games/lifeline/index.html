@@ -91,7 +91,9 @@
         <p id="last-event" class="ll-last"></p>
       </div>
       <section class="ll-panel ll-hand-panel" aria-labelledby="hand-title">
-        <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div></div><div id="turn-progress" aria-live="polite"><span id="turn-submissions"></span><span id="turn-maximum"></span><strong id="turn-requirement"></strong></div></div>
+        <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div>
+          <select id="hand-order" aria-label="손패 정렬" title="손패 정렬" hidden><option value="deal">미정렬</option><option value="asc">오름차순</option><option value="desc">내림차순</option></select>
+        </div><div id="turn-progress" aria-live="polite"><span id="turn-submissions"></span><span id="turn-maximum"></span><strong id="turn-requirement"></strong></div></div>
         <div id="hand" class="ll-hand"></div>
         <div id="handoff" class="ll-handoff" hidden>
           <p id="handoff-label"></p><button id="reveal" class="button primary" type="button">내 손패 보기</button>

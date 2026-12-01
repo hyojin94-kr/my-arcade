@@ -118,8 +118,8 @@ export function createTable($) {
     }
   }
 
-  function updateHand(view,playing,selected) {
-    const cards = [...view.hand].sort((a,b) => a-b);
+  function updateHand(view,playing,selected,order) {
+    const cards = order==='deal' ? view.hand : [...view.hand].sort((a,b) => order==='asc' ? a-b : b-a);
     const held = new Set(cards);
     for (const [card,node] of hand) {
       if (held.has(card)) continue;
@@ -168,6 +168,7 @@ export function createTable($) {
   return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,updateTurn,
     events:index => piles[index] ?? [],
     handNodes:() => hand,
+    hasArrivals:() => [...hand.values()].some(node => node.hasAttribute('data-arriving')),
     handPositions:() => new Map([...hand].map(([card,node]) => [card,node.getBoundingClientRect()])),
     arrivals(cards) { for (const card of cards) hand.get(card)?.setAttribute('data-arriving',''); },
     clearArrival() { for (const node of hand.values()) delete node.dataset.arriving; },

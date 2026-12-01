@@ -261,3 +261,14 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 #turn-maximum { color:#c6cbbf; font-size:.84em; }
 #turn-requirement { display:block; margin-top:.2em; font-size:.86em; font-weight:550; }
 #turn-progress[data-ready=true] #turn-requirement { color:#b9e5c4; }
+
+.ll-hand-heading { flex-wrap:wrap; gap:.38rem; }
+#hand-order { width:auto; min-height:32px; font-size:.72rem; padding:.26rem 1.38rem .26rem .44rem; background-position:right .34rem center; }
+.ll-card[data-fresh] .ll-face { animation:ll-draw-light 1s ease-out both; }
+@keyframes ll-draw-light {
+  0% { box-shadow:0 0 0 2px #f3d590,0 0 13px #edce898c,0 2px #9a8058; }
+  100% { box-shadow:0 2px #9a8058,0 5px 10px #080e0d55; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ll-card[data-fresh] .ll-face { animation:none; box-shadow:0 0 0 1px #f3d590,0 2px #9a8058; }
+}

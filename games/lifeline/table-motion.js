@@ -2,10 +2,11 @@ import { cardFace } from './table-cards.js';
 
 const at = (rect) => ({left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`});
 
-export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onIdle}) {
+export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onReveal,onIdle}) {
   const queue = [];
   const effects = new Map();
   const reflows = new Map();
+  const fresh = new Map();
   let runId = 0;
   let running = false;
 
@@ -61,6 +62,17 @@ export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onIdl
     finished.then(() => { delete top.dataset.recent; });
   }
 
+  function showDraw(card) {
+    const node = board.card(card);
+    if (!node?.isConnected) return;
+    clearTimeout(fresh.get(node));
+    node.setAttribute('data-fresh','');
+    fresh.set(node,setTimeout(() => {
+      node.removeAttribute('data-fresh');
+      fresh.delete(node);
+    },1000));
+  }
+
   async function draw(step,length,run) {
     const from = drawStack.getBoundingClientRect();
     board.deck(step.remaining,step.total);
@@ -78,7 +90,11 @@ export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onIdl
       const flip = ghost(target,`<span class="ll-back"></span>${cardFace(card)}`,'ll-turnover');
       await animate(flip,[{transform:'perspective(540px) rotateY(0deg)'},{transform:'perspective(540px) rotateY(180deg)'}],
         {duration:Math.min(200,length*.63),easing:'ease-in-out',fill:'both'},true);
-      if (run===runId) delete hand.dataset.arriving;
+      if (run===runId) {
+        delete hand.dataset.arriving;
+        showDraw(card);
+        onReveal();
+      }
     }));
   }
 
@@ -128,8 +144,13 @@ export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onIdl
     for (const animation of reflows.values()) animation.cancel();
     effects.clear();
     reflows.clear();
+    for (const [node,timer] of fresh) {
+      clearTimeout(timer);
+      node.removeAttribute('data-fresh');
+    }
+    fresh.clear();
     board.clearArrival();
   }
 
-  return {append,clear,reflow,get pending() { return running; },get waiting() { return queue.length; }};
+  return {append,clear,reflow,showDraw,get pending() { return running; },get waiting() { return queue.length; }};
 }
