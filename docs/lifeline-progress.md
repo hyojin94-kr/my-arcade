@@ -106,3 +106,7 @@ JavaScript 47개, 기존 LIFELINE 브라우저, Phase 1 및 Phase 2 브라우저
 기준 브랜치는 `feature/lifeline`, SHA는 `f507ea5fc4bb1dfe6930b676a587cb9c18e6ffdb`다. GitHub Pages가 `main`의 `2dda5d355cba0801abd6c6a9a0bba3a088846b1a`를 게시 중이며, 해당 커밋의 Supabase Preview 검사는 성공했다. 개발 브랜치의 검사는 건너뛰었다. 운영 Auth 설정과 기존 공개 방 목록은 읽기 요청에 200을 반환했으며, 운영 DB 이력은 현재 자격 증명으로 조회할 수 없다.
 
 서버는 배포 직후 LIFELINE 신규 방을 기본 차단한다. 카드·턴·신호 RPC가 호출자용 경기 투영을 함께 반환하고, 이미 적용한 Realtime 방 revision은 중복 조회를 피한다. 공동 방 채널의 읽기 권한은 회원으로 제한한다. 온라인 후보는 비공개 Realtime 수신과 Edge 검증·전송으로 분리했고, 공개 카탈로그의 기존 개발 상태와 운영 후보 플래그를 유지한다. 현재 격리된 실제 GoTrue·PostgREST·Realtime에서 브라우저를 검증 중이다.
+
+기존 CLI의 DB 이미지 저장 공간 제약을 우회해 격리된 PostgreSQL 17.12, 실제 GoTrue·PostgREST·Supabase Realtime, Deno 후보 함수로 통합 검증을 완료했다. 별도 Chromium 세션에서 LIFELINE과 젝스님트 온라인, 9줄, 이탈·재접속, 비회원 구독과 직접 발신 거부가 확인됐다. 후보 기능을 끈 경기와 실제 Pages 자산을 사용한 캐시 전환기도 통과했다. [격리 실행, 적용 순서, 측정 및 롤백](lifeline-online-release.md)
+
+남은 운영 작업은 관리자 권한으로 기존 마이그레이션 원장과 백업을 확인하고 배포 승인을 받는 것이다. 현재 대상은 동일 Draft PR #3이며 검토 SQL과 Edge 소스는 `docs/sql/`에 있다. `bash scripts/stage-lifeline-release.sh <격리 작업 디렉터리>`로 로컬 적용 파일을 만들 수 있다.

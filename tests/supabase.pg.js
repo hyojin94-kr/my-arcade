@@ -779,5 +779,10 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   assert.equal(finished.status,'finished');
   assert.equal(finished.match.result,'cleared');
   assert.equal((await command('rematch',short.code,{game})).status,'waiting');
+  await db.exec('reset role');
+  await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[short.id]);
+  await login(host);
+  await assert.rejects(snapshot(short.code),{code:'PT410'});
+  await assert.rejects(command('ready',short.code,{game,ready:true}),{code:'PT410'});
   t.diagnostic('Lifeline SQL validated settings and JS parity, private hands/deck, scoped room and match IDs, versions, turn and host permissions, NPC turns and rematch.');
 }
