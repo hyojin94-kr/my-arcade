@@ -67,6 +67,10 @@ export function createMockBackend(findGame = getGame) {
       };
     } else {
       room = find(rooms, code);
+      if (payload.game && payload.game!==room.game
+          && [payload.game,room.game].some(id => findGame(id)?.status==='testing')) {
+        throw new Error('이 방의 게임을 확인하세요.');
+      }
       game = await adapter(room.game);
     }
 
@@ -117,8 +121,7 @@ export function createMockBackend(findGame = getGame) {
           if (room.members.length !== room.settings.humans || room.members.some(entry => !entry.ready)) {
             throw new Error('실제 플레이어 좌석이 모두 채워지고 준비해야 합니다.');
           }
-          game.start(room);
-          room.status = 'playing';
+          room.status = game.start(room) ?? 'playing';
           break;
         }
         default: {

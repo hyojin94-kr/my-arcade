@@ -7,7 +7,7 @@ export function watchSupabaseRoom(client, code, roomID, viewer, update, status, 
   channel
     .on('postgres_changes', {
       event: 'UPDATE', schema: 'public', table: 'arcade_rooms', filter: `code=eq.${code}`,
-    }, payload => { if (active) { observe('receive',payload); if (payload.new?.closed_at) closed(); else update(); } })
+    }, payload => { if (active) { observe('receive',payload); if (payload.new?.closed_at) closed(); else update(payload.new?.revision); } })
     .on('presence', { event: 'sync' }, () => { if (active) { observe('receive',channel.presenceState()); publishStatus(); } })
     .subscribe(async state => {
       if (!active) return;

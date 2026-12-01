@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { chooseNpcCardSeeded } from '../games/6nimmt/npc.js';
+import { applyAction,expireTurn,newMatch,projection } from '../games/lifeline/rules.js';
+import { chooseMove } from '../games/lifeline/npc.js';
+import { readRules } from '../games/lifeline/settings.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
 const [host, guest, outsider] = users;
-const withCoreDraft = process.argv.includes('--core-draft');
 
 test('PostgreSQL migrations enforce membership, card privacy and authoritative rounds', async t => {
   const db = new PGlite();
@@ -31,9 +33,6 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const migrations = new URL('../supabase/migrations/', import.meta.url);
     for (const file of (await readdir(migrations)).sort()) {
       await db.exec(await readFile(new URL(file, migrations), 'utf8'));
-    }
-    if (withCoreDraft) {
-      await db.exec(await readFile(new URL('../docs/sql/arcade-core-multi-game.draft.sql',import.meta.url),'utf8'));
     }
     for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
 
@@ -355,26 +354,24 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const counted=(await report()).usage[0];
     await db.exec('reset role');
     await db.exec("insert into public.arcade_games values ('test-game','{}')");
-    if (withCoreDraft) {
-      await db.query("select set_config('request.jwt.claim.sub',$1,false)",[guest]);
-      const resolve = expected => json(
-        'select (arcade_private.resolve_game_room($1,$2,true,false)).game_id as result',[created.code,expected],
-      );
-      assert.equal(await resolve('6nimmt'),'6nimmt');
-      await assert.rejects(resolve('test-game'),{ code:'P0002' });
-      await assert.rejects(db.query('insert into public.arcade_matches(room_id,game_id) values ($1,$2)',[created.id,'test-game']),{ code:'23503' });
-      const [foreignMatch] = (await db.query('select id from public.arcade_matches where room_id<>$1 limit 1',[created.id])).rows;
-      assert.ok(foreignMatch);
-      await assert.rejects(db.query('update public.arcade_rooms set active_match=$1 where id=$2',[foreignMatch.id,created.id]),{ code:'23503' });
-      await login(guest);
-      await assert.rejects(resolve('6nimmt'),{ code:'42501' });
-      t.diagnostic('Core SQL draft verified room/game integrity, active-match ownership and private route access.');
-    }
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)",[guest]);
+    const resolve = expected => json(
+      'select (arcade_private.resolve_game_room($1,$2,true,false)).game_id as result',[created.code,expected],
+    );
+    assert.equal(await resolve('6nimmt'),'6nimmt');
+    await assert.rejects(resolve('test-game'),{ code:'P0002' });
+    await assert.rejects(db.query('insert into public.arcade_matches(room_id,game_id) values ($1,$2)',[created.id,'test-game']),{ code:'23503' });
+    const [foreignMatch] = (await db.query('select id from public.arcade_matches where room_id<>$1 limit 1',[created.id])).rows;
+    assert.ok(foreignMatch);
+    await assert.rejects(db.query('update public.arcade_rooms set active_match=$1 where id=$2',[foreignMatch.id,created.id]),{ code:'23503' });
+    await login(guest);
+    await assert.rejects(resolve('6nimmt'),{ code:'42501' });
+    t.diagnostic('Core SQL verified room/game integrity, active-match ownership and private route access.');
     await login(admin);
     const otherGame=await json(
       "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date,'test-game') as result", [],
     );
-    assert.deepEqual(otherGame.games.map(game=>game.id),['6nimmt','test-game']);
+    assert.deepEqual(otherGame.games.map(game=>game.id),['6nimmt','lifeline','test-game']);
     assert.deepEqual(otherGame.usage.map(game=>game.game),['test-game']);
     assert.equal(otherGame.usage[0].rpc,0);
     assert.equal(counted.rpc-baseline.rpc,5);
@@ -442,7 +439,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const startedHidden = await command('start',hiddenRoom.code);
     const hiddenTopic = `arcade-reaction:${hiddenRoom.id}:${startedHidden.matchId}:${host}`;
     const canReadReaction = () => json('select public.arcade_reaction_access($1,false) as result',[hiddenTopic]);
-    if (withCoreDraft) assert.equal(await canReadReaction(),true);
+    assert.equal(await canReadReaction(),true);
     await login(guest);
     await assert.rejects(command('close',hiddenRoom.code,{confirmation:hiddenRoom.code}),/방장만/);
     await login(admin);
@@ -452,7 +449,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.equal((await command('close',hiddenRoom.code,{confirmation:hiddenRoom.code})).closed,true);
     await login(guest);
     await assert.rejects(snapshot(hiddenRoom.code),/폐쇄되었습니다/);
-    if (withCoreDraft) assert.equal(await canReadReaction(),false);
+    assert.equal(await canReadReaction(),false);
     await assert.rejects(command('join',hiddenRoom.code),/만료/);
     await login(admin);
     assert.equal((await report()).usage[0].totals.endedEarly,earlyBefore+1);
@@ -615,7 +612,166 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     await login(outsider);
     await assert.rejects(command('item',itemRoom.code,request),/현재 게임/);
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
+    await checkLifeline({db,login,json,command,snapshot,t,legacyCode:itemRoom.code});
   } finally {
     await db.close();
   }
 });
+
+async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
+  const game = 'lifeline';
+  const custom = {first:0,last:8,lines:1,rises:0,falls:1,relay:false,anchors:[9],handSizes:[3,3,2,2,1],
+    refill:'immediate',reverse:false,charging:false,signaling:false,min:2,max:2,emptyMin:1,turnEnd:'automatic',timed:true,seconds:5};
+  await db.exec('reset role');
+  const rules = readRules(custom,1);
+  assert.deepEqual(await json('select arcade_private.lifeline_rules($1::jsonb,1) as result',[JSON.stringify(custom)]),rules);
+  assert.deepEqual(await json("select arcade_private.lifeline_rules('{}',1) as result",[]),readRules());
+  const players = [{id:host,name:'방장',level:'human'}];
+  const match = '90000000-0000-4000-8000-000000000001';
+  let shuffleStep = 0;
+  const js = newMatch(match,players,rules,() => shuffleStep++===0 ? 0.7 : 0.999,1000);
+  let sql = await json('select arcade_private.lifeline_deal($1,$2::jsonb,$3::jsonb,1000,$4::integer[]) as result',
+    [match,JSON.stringify(players),JSON.stringify(rules),[0,1,2,3,4,5,8,7,6]]);
+  assert.deepEqual(sql,js);
+  const leases = {[host]:120000};
+  const drive = async (state,now) => {
+    const driven = await json('select arcade_private.lifeline_drive($1::jsonb,$2) as result',[JSON.stringify({...state,leases}),now]);
+    assert.deepEqual(driven.leases,leases);
+    delete driven.leases;
+    return driven;
+  };
+  const sqlAction = (state,seat,action,payload,now) => json(
+    'select arcade_private.lifeline_apply($1::jsonb,$2,$3,$4::jsonb,$5) as result',
+    [JSON.stringify(state),seat,action,JSON.stringify({version:state.version,...payload}),now],
+  );
+  assert.ok(expireTurn(js,6000));
+  sql = await drive(sql,6000);
+  assert.deepEqual(sql,js);
+  for (const card of [6,5,4,3,2,1,0]) {
+    sql = await sqlAction(sql,0,'place',{card,lane:0},6100);
+    applyAction(js,host,{type:'place',card,lane:0,version:js.version},6100);
+    assert.deepEqual(sql,js);
+  }
+  assert.equal(sql.result,'cleared');
+
+  const second = newMatch(match,[{...players[0],level:'npc'}],{reverseMode:'exact',reverseGap:4,signalLimit:2},() => 0.999,1000);
+  for (const [type,payload] of [['signal',{key:'help',lane:null}],['place',{card:72,lane:0}],['place',{card:68,lane:0}]]) {
+    const next = await sqlAction(second,0,type,payload,1050);
+    applyAction(second,host,{type,version:second.version,...payload},1050);
+    assert.deepEqual(next,second);
+  }
+  const view = projection(second,host);
+  const npc = chooseMove(view);
+  const sqlNpc = await json('select arcade_private.lifeline_npc($1::jsonb,$2,$3::jsonb,$4::jsonb,$5::jsonb,false) as result',
+    [JSON.stringify(view.tops),view.charge,JSON.stringify(view.hand),JSON.stringify(view.settings),JSON.stringify(view.signals)]);
+  assert.deepEqual(sqlNpc,npc && {card:npc.card,lane:npc.lane});
+
+  await login(null);
+  await assert.rejects(command('create',null,{game}),/permission denied/);
+  await login(host);
+  await assert.rejects(command('create',null,{game}),/신규 온라인 방/);
+  await db.exec("reset role; delete from arcade_private.creation_blocks where scope='lifeline'");
+  await login(host);
+  await assert.rejects(command('create',null,{game,rules:{lines:4}}),/합이 전체 줄 수/);
+  await assert.rejects(command('create',null,{game,rules:{last:4}}),/카드가 부족/);
+  await assert.rejects(command('create',null,{game,rules:{lines:3.2}}),/숫자 범위/);
+  await assert.rejects(command('create',null,{game,rules:{anchors:{}}}));
+  await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,reverse:false,anchors:[4]}}),/어느 줄에도/);
+  await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,refill:'end',min:4,max:4}}),/초기 손패/);
+  const room = await command('create',null,{game,listed:true});
+  await command('settings',room.code,{game,rules:{charging:false}});
+  await assert.rejects(command('join',legacyCode,{game}),/없거나 만료/);
+  await login(guest);
+  await assert.rejects(command('join',room.code,{game:'6nimmt'}),/없거나 만료/);
+  await assert.rejects(snapshot(room.code),/이 방에 참가/);
+  await command('join',room.code,{game});
+  await assert.rejects(command('settings',room.code,{game,rules:custom}),/방장만/);
+  await command('ready',room.code,{game,ready:true});
+  await login(host);
+  await command('ready',room.code,{game,ready:true});
+  await command('start',room.code,{game});
+  const hostView = (await snapshot(room.code)).match;
+  assert.equal(hostView.settings.charging,false);
+  assert.ok(!('deck' in hostView || 'hands' in hostView || 'leases' in hostView));
+  await assert.rejects(db.exec('select state from public.arcade_matches'),/permission denied/);
+  await assert.rejects(db.exec('select arcade_private.lifeline_defaults()'),/permission denied/);
+  await assert.rejects(command('settings',room.code,{game,rules:custom}),/대기 중인/);
+  const action = {game,matchId:hostView.id,version:hostView.version,card:hostView.hand[0],lane:0};
+  const intentTopic = `arcade-lifeline-intent:${room.id}:${hostView.id}`;
+  const gate = (turn = hostView.turn,version = hostView.version,lane = 0,match = hostView.id) =>
+    json('select public.arcade_lifeline_intent($1,$2,$3,$4,$5) as result',[room.id,match,turn,version,lane]);
+  const canReceive = () => json('select public.arcade_lifeline_intent_access($1) as result',[intentTopic]);
+  assert.deepEqual(await gate(),{roomId:room.id,matchId:hostView.id,playerId:host,turn:1,version:hostView.version,lane:0});
+  assert.equal(await gate(99),null);
+  assert.equal(await gate(1,hostView.version+1),null);
+  assert.equal(await gate(1,hostView.version,8),null);
+  assert.equal(await gate(1,hostView.version,0,match),null);
+  assert.equal(await canReceive(),true);
+  await db.query("select set_config('realtime.topic',$1,false)",[intentTopic]);
+  await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+
+  await login(guest);
+  const guestView = (await snapshot(room.code)).match;
+  assert.equal(await canReceive(),true);
+  assert.equal(await gate(),null);
+  assert.equal(guestView.hand.length,5);
+  assert.ok(guestView.hand.every(card => !hostView.hand.includes(card)));
+  await assert.rejects(command('place',room.code,action),/현재 차례/);
+  await login(host);
+  await assert.rejects(command('place',room.code,{...action,matchId:match}),/진행 중인 경기/);
+  const placed = await command('place',room.code,action);
+  assert.equal(placed.match.version,hostView.version+1);
+  assert.equal(placed.match.history.at(-1).card,action.card);
+  assert.ok(!('deck' in placed.match || 'hands' in placed.match));
+  await assert.rejects(command('place',room.code,action),/상태가 바뀌었습니다/);
+  await login(outsider);
+  await assert.rejects(snapshot(room.code),/이 방에 참가/);
+  assert.equal(await canReceive(),false);
+  assert.equal(await gate(),null);
+  await login(host);
+  const mixed = await command('create',null,{game,humans:1,npcs:[{name:'NPC'}]});
+  await command('ready',mixed.code,{game,ready:true});
+  await command('start',mixed.code,{game});
+  const opening = (await snapshot(mixed.code)).match;
+  const mixedAction = {game,matchId:opening.id,version:opening.version};
+  await command('place',mixed.code,{...mixedAction,card:Math.min(...opening.hand),lane:0});
+  await command('end',mixed.code,{...mixedAction,version:opening.version+1});
+  const afterBot = (await snapshot(mixed.code)).match;
+  assert.equal(afterBot.turn,3);
+  assert.equal(afterBot.players[1].level,'npc');
+  assert.equal(afterBot.history.at(-1).seat,1);
+  assert.equal((await command('pulse',mixed.code,mixedAction)).match.version,afterBot.version);
+
+  await command('end',room.code,{game,matchId:placed.match.id,version:placed.match.version});
+  await login(guest);
+  const beforeWithdraw = (await snapshot(room.code)).match;
+  await command('withdraw',room.code,{game,matchId:beforeWithdraw.id});
+  const afterWithdraw = (await snapshot(room.code)).match;
+  assert.equal(afterWithdraw.players[1].substitute,true);
+  assert.equal(afterWithdraw.hand.length,0);
+  assert.ok(afterWithdraw.history.some(move => move.seat===1));
+  const recovered = (await command('pulse',room.code,{game,matchId:beforeWithdraw.id})).match;
+  assert.equal(recovered.players[1].substitute,false);
+  assert.equal(recovered.hand.length,5);
+  await login(host);
+  await command('close',room.code,{game,confirmation:room.code});
+  assert.equal(await canReceive(),false);
+  await assert.rejects(snapshot(room.code),{code:'PT410'});
+
+  const short = await command('create',null,{game,humans:1,
+    rules:{...custom,last:0,handSizes:[1,1,1,1,1],min:1,timed:false}});
+  await command('ready',short.code,{game,ready:true});
+  await command('start',short.code,{game});
+  const final = (await snapshot(short.code)).match;
+  await command('place',short.code,{game,matchId:final.id,version:final.version,card:0,lane:0});
+  const finished = await snapshot(short.code);
+  assert.equal(finished.status,'finished');
+  assert.equal(finished.match.result,'cleared');
+  assert.equal((await command('rematch',short.code,{game})).status,'waiting');
+  await db.exec('reset role');
+  await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[short.id]);
+  await login(host);
+  await assert.rejects(snapshot(short.code),{code:'PT410'});
+  await assert.rejects(command('ready',short.code,{game,ready:true}),{code:'PT410'});
+  t.diagnostic('Lifeline SQL validated settings and JS parity, private hands/deck, scoped room and match IDs, versions, turn and host permissions, NPC turns and rematch.');
+}

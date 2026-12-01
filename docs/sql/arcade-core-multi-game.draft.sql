@@ -1,6 +1,7 @@
 -- Review draft. Keep outside supabase/migrations until deployment is authorized.
 -- Before promotion, query existing rows for a room/game or active-match mismatch.
 -- Do not rewrite previous migrations or silently repair existing rows.
+begin;
 
 alter table public.arcade_rooms
   add constraint arcade_rooms_id_game_unique unique (id, game_id);
@@ -62,6 +63,18 @@ as $$
   end
 $$;
 
+-- Private channels require a Broadcast read check when joining even if the browser
+-- only subscribes to Presence and Postgres Changes. Keep publication write access separate.
+create policy arcade_room_channel_read on realtime.messages for select to authenticated
+  using (extension='broadcast' and exists (
+    select 1 from public.arcade_rooms r
+    where 'arcade:'||r.id::text=(select realtime.topic())
+      and r.closed_at is null and r.updated_at>now()-interval '24 hours'
+      and public.arcade_is_member(r.id)
+  ));
+
 -- Validate in a separate approved migration after checking legacy data and locks.
 -- alter table public.arcade_matches validate constraint arcade_matches_room_game_fk;
 -- alter table public.arcade_rooms validate constraint arcade_rooms_active_match_room_fk;
+
+commit;
