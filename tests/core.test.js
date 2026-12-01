@@ -12,9 +12,9 @@ test('portal and lobbies list only released games that support the corresponding
     { id:'test-game', status:'testing', modes:{ online:true }, loadMock() {} },
     { id:'local-game', status:'released', modes:{ single:true } },
   );
-  assert.deepEqual(gamesFor().map(game => game.id),['6nimmt','local-game']);
-  assert.deepEqual(gamesFor('online').map(game => game.id),['6nimmt']);
-  assert.deepEqual(gamesFor('mock').map(game => game.id),['6nimmt']);
+  assert.deepEqual(gamesFor().map(game => game.id),['6nimmt','lifeline','local-game']);
+  assert.deepEqual(gamesFor('online').map(game => game.id),['6nimmt','lifeline']);
+  assert.deepEqual(gamesFor('mock').map(game => game.id),['6nimmt','lifeline']);
 });
 
 test('Mock routes by the stored game, preserves old rooms and imports only the requested adapter', async t => {
