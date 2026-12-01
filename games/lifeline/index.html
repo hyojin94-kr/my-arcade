@@ -71,7 +71,7 @@
   </section>
   <section id="arena" hidden aria-label="LIFELINE 테이블">
     <div class="ll-rail">
-      <h1 id="turn-title">테이블</h1>
+      <div class="ll-turn-heading"><h1 id="turn-title">테이블</h1><span id="your-turn" hidden>내 차례</span></div>
       <div class="ll-scoreboard" id="metrics"></div>
     </div>
     <div class="ll-play-grid">
@@ -158,7 +158,7 @@
 </dialog>
 <dialog id="signal-dialog" class="ll-panel" aria-labelledby="signal-title">
   <div class="ll-section-head"><h2 id="signal-title">협력 신호</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
-  <p class="muted" id="signal-copy">카드 숫자 없이 줄에 대한 요청을 전하세요.</p>
+  <p class="muted" id="signal-remaining" aria-live="polite"></p>
   <div id="signal-options" class="stack"></div>
   <div id="emoji-actions" class="actions" aria-label="감정표현" hidden></div>
 </dialog>

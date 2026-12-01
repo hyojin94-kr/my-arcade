@@ -1,6 +1,6 @@
 import { cardFace, laneEvents, stackCards } from './table-cards.js';
 import { lanesFor } from './settings.js';
-import { SIGNALS, placement } from './rules.js';
+import { placement } from './rules.js';
 
 const guidance = {forward:'배치 가능',relay:'교차 가능',return:'역방향 가능'};
 
@@ -34,7 +34,7 @@ export function createTable($) {
       `<div class="ll-pile-slot" data-slot="${index}"><button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${index && lanes[index-1].id!==id ? 'data-group-start' : ''}>
         <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
         <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>
-        <button class="ll-pile-history" type="button" aria-label="${label} 기록" aria-controls="pile-history" aria-expanded="false" data-label="${label}"><span aria-hidden="true">≡</span></button></div>`).join('');
+        <button class="ll-pile-history" type="button" aria-label="${label} 기록" aria-controls="pile-history" aria-expanded="false" data-label="${label}"><span aria-hidden="true">≡</span></button><span class="ll-pile-signal" hidden></span></div>`).join('');
     laneNodes = [...$('lanes').querySelectorAll('.ll-lane')];
     return true;
   }
@@ -108,10 +108,7 @@ export function createTable($) {
       node.querySelector('b').textContent = player.name;
       const type = player.substitute ? 'NPC 대체 중' : player.level==='human' ? '플레이어' : 'NPC';
       node.querySelector('small').textContent = `${type} · ${player.count}장`;
-      const lastSignal = view.signals.findLast(entry => entry.seat===index && entry.turn>=view.turn-1);
-      const marker = node.querySelector('.ll-seat-signal');
-      marker.hidden = !lastSignal;
-      if (lastSignal) marker.title = marker.ariaLabel = `${lanes[lastSignal.lane]?.label ?? ''} ${SIGNALS[lastSignal.key]}`.trim();
+
     }
     for (const [position,indices] of Object.entries(groups)) {
       arrange($(position==='own' ? 'own-seat' : `seats-${position}`),indices.map(index => seats.get(index)));
@@ -157,6 +154,20 @@ export function createTable($) {
     }
   }
 
+  function showSignals(entries) {
+    const bySeat = new Map(entries.map(entry => [entry.seat,entry]));
+    const byLane = new Map(entries.map(entry => [entry.lane,entry]));
+    function paint(marker,entry) {
+      marker.hidden = !entry;
+      if (!entry) return;
+      marker.dataset.owner = entry.seat;
+      marker.textContent = entry.icon;
+      marker.title = marker.ariaLabel = `${entry.name} · ${entry.text}`;
+    }
+    for (const [index,node] of seats) paint(node.querySelector('.ll-seat-signal'),bySeat.get(index));
+    for (const [index,lane] of laneNodes.entries()) paint(lane.parentElement.querySelector('.ll-pile-signal'),byLane.get(index));
+  }
+
   function preview(lane,seat) {
     for (const [index,node] of laneNodes.entries()) {
       const ghost = node.querySelector('.ll-intent');
@@ -165,7 +176,7 @@ export function createTable($) {
     }
   }
 
-  return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,updateTurn,
+  return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,updateTurn,showSignals,
     events:index => piles[index] ?? [],
     handNodes:() => hand,
     hasArrivals:() => [...hand.values()].some(node => node.hasAttribute('data-arriving')),

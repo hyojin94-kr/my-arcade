@@ -4,6 +4,7 @@ import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
 import { createTable } from './table-view.js';
 import { paintTurnProgress } from './turn-view.js';
+import { remainingSignals, signalDisplay, signalIcons } from './table-signals.js';
 import { actionLabel, pileHistory, placementNames as kinds } from './table-history.js';
 import { installDrag } from './table-drag.js';
 import { mockPileIntent } from './table-intent.js';
@@ -61,6 +62,8 @@ let reactions, reactionMatch, serverOffset = 0, replayStep = 0;
 let replayEvents = [];
 let intent, dragCard = null, dragLane = null;
 const origins = new Map();
+const signalsView = signalDisplay({board,message:$('messages'),describe:entry =>
+  `${entry.name} · ${entry.lane===null ? '' : lanes()[entry.lane].label+' · '}${entry.text}`});
 const historyPanel = pileHistory({lanes:$('lanes'),panel:$('pile-history'),events:board.events,view:() => view,signal});
 let resyncing = false, paintedResult;
 const placementSound = ({kind}) => audio.play(kind==='forward' ? 'place' : kind);
@@ -76,6 +79,7 @@ const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:moti
 function stopEffects() {
   effects.clear();
   historyPanel.close();
+  signalsView.clear();
   drag.reset();
   origins.clear();
   if (!view) return;
@@ -224,6 +228,7 @@ function render() {
   const table = lanes();
   const turnName = view.players[view.seat].name;
   $('turn-title').textContent = `${view.turn}턴 · ${turnName}`;
+  $('your-turn').hidden = !yourTurn();
   $('metrics').innerHTML = `<span class="ll-stat">덱 <strong>${view.remaining}</strong></span>
     ${rules.charging ? `<span class="ll-stat">충전 <strong>${view.charge}/${rules.maxCharge}</strong></span>` : ''}
     <span class="ll-stat">제출 <strong>${view.history.length}/${cardCount(rules)}</strong></span>
@@ -244,9 +249,7 @@ function render() {
   $('open-signals').hidden = !rules.signaling;
   $('open-emojis').hidden = $('emoji-actions').hidden || rules.signaling;
   $('open-signals').disabled = (!room && (cover || !human())) || busy || view.own<0;
-  $('messages').hidden = !rules.signaling;
-  const messages = view.signals.filter(entry => entry.turn>=view.turn-1).slice(-3);
-  $('messages').textContent = messages.map(entry => `${view.players[entry.seat].name} · ${entry.lane===null ? '' : table[entry.lane].label+' · '}${SIGNALS[entry.key]}`).join(' / ');
+  paintSignalLimit();
   $('connection-status').textContent = room ? mode==='mock' ? 'Mock · 같은 브라우저에서 동기화 중' : connected ? '온라인 연결됨' : '온라인 연결 대기 중' : '';
   paintClock(false);
 }
@@ -301,9 +304,10 @@ function accept(next) {
     historyPanel.refresh();
   }
   resyncing = false;
-  if (next.result && !steps.length && !effects.pending) { finishResult(); return; }
+  if (next.result && !steps.length && !effects.pending) { signalsView.clear(); finishResult(); return; }
   if (previous?.turn && previous.turn!==next.turn) audio.play('end');
   render();
+  signalsView.update(next,!continuing);
   if (steps.length) {
     board.arrivals(steps.flatMap(step => step.type==='draw' ? step.faces : []));
     effects.append(steps,total);
@@ -430,20 +434,28 @@ on($('reveal'),'click',() => {
   accept(localView());
   $('hand').querySelector('button')?.focus();
 });
+function paintSignalLimit() {
+  const enabled = view.settings.signaling;
+  const left = remainingSignals(view);
+  const limit = view.settings.signalLimit;
+  $('signal-remaining').hidden = !enabled;
+  $('signal-remaining').textContent = enabled ? `남은 신호 ${left} / ${limit}회` : '';
+  for (const button of $('signal-options').querySelectorAll('[data-key]')) button.disabled = !left;
+}
 function openSignals() {
   if (!view) return;
   $('signal-title').textContent = view.settings.signaling ? '협력 신호' : '감정표현';
-  $('signal-copy').hidden = !view.settings.signaling;
-  $('signal-options').innerHTML = view.settings.signaling ? Object.entries(SIGNALS).flatMap(([key,text]) =>
-    (key==='help' ? [{label:'',index:null}] : lanes().map((lane,index) => ({...lane,index}))).map(({label,index}) =>
-      `<button type="button" class="button secondary" data-key="${key}" data-lane="${index??''}">${label ? label+' · ' : ''}${text}</button>`)).join('') : '';
+  const option = (key,index,label) => `<button type="button" class="button secondary" aria-label="${label} ${SIGNALS[key]}" data-key="${key}" data-lane="${index??''}"><span aria-hidden="true">${signalIcons[key]}</span> ${key==='hold' ? '유지' : key==='use' ? '사용' : SIGNALS.help}</button>`;
+  $('signal-options').innerHTML = view.settings.signaling ? lanes().map(({label,icon},index) =>
+    `<div class="ll-signal-row"><strong>${icon} ${label}</strong>${option('hold',index,label)}${option('use',index,label)}</div>`).join('')+option('help',null,'') : '';
+  paintSignalLimit();
   signalDialog.showModal();
 }
 on($('open-signals'),'click',openSignals);
 on($('open-emojis'),'click',openSignals);
 on($('signal-options'),'click',event => {
   const button = event.target.closest('[data-key]');
-  if (!button) return;
+  if (!button || !remainingSignals(view)) return;
   signalDialog.close();
   perform('signal',{key:button.dataset.key,lane:button.dataset.lane==='' ? null : Number(button.dataset.lane)});
 });

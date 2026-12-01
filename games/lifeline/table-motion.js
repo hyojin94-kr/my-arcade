@@ -50,6 +50,9 @@ export function createTableMotion({board,drawStack,duration,onPlace,onDraw,onRev
     const {event,origin} = step;
     const target = board.destination(event.lane);
     const source = origin ?? (target && seatRect(event.seat,Math.min(63,target.width)));
+    const seat = board.seat(event.seat);
+    if (seat) animate(seat,[{outline:'2px solid var(--seat-tint)',outlineOffset:'1px'},{outline:'2px solid transparent',outlineOffset:'3px'}],
+      {duration:length,easing:'ease-out'});
     if (target?.width && source?.width) await travel(source,target,cardFace(event.card),
       {length,delay:0,className:'ll-flight ll-submission',bend:15});
     if (run!==runId) return;
