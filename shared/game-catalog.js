@@ -22,6 +22,25 @@ export const games = [
     loadLobby: () => import('../games/6nimmt/lobby-options.js'),
     loadMock: () => import('../games/6nimmt/mock-room.js'),
   },
+  {
+    id:'lifeline',
+    status:'testing',
+    name:'LIFELINE',
+    title:'LIFELINE',
+    category:'협력 카드',
+    players:'1–5인',
+    seatLimits:{ single:{humans:[1,1],total:[1,5]},local:{humans:[2,5],total:[2,5]},online:{humans:[1,5],total:[2,5]} },
+    duration:'약 20분',
+    description:'세 줄에 숫자를 연결하고 충전을 나누며 팀의 72장을 모두 소진하세요.',
+    path:'./games/lifeline/',
+    tutorial:'./games/lifeline/?tutorial=1',
+    thumbnail:'./games/lifeline/cover.svg',
+    modes:{single:true,local:true,online:false},
+    npc:true,
+    testingOnline:true,
+    loadLobby:() => import('../games/lifeline/lobby-options.js'),
+    loadMock:() => import('../games/lifeline/mock-room.js'),
+  },
 ];
 
 export const getGame = id => games.find(game => game.id === id);

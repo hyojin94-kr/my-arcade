@@ -1,4 +1,4 @@
-export function gameAudio(enabled, notes) {
+export function gameAudio(enabled, notes, level = () => 1) {
   let context;
   let disposed = false;
   return {
@@ -11,6 +11,8 @@ export function gameAudio(enabled, notes) {
     },
     play(kind) {
       if (!enabled() || context?.state !== 'running' || !Object.hasOwn(notes,kind)) return;
+      const gain = Math.max(0,Math.min(1,level()));
+      if (!gain) return;
       const start = context.currentTime;
       for (const [index, [frequency, duration]] of notes[kind].entries()) {
         const boom = kind === 'boom';
@@ -21,7 +23,7 @@ export function gameAudio(enabled, notes) {
         oscillator.frequency.setValueAtTime(frequency, time);
         oscillator.frequency.exponentialRampToValueAtTime(Math.max(35, frequency * (boom ? .25 : .8)), time + duration);
         volume.gain.setValueAtTime(.0001, time);
-        volume.gain.exponentialRampToValueAtTime(boom ? .13 : .09, time + .01);
+        volume.gain.exponentialRampToValueAtTime(Math.max(.0001,gain*(boom ? .13 : .09)), time + .01);
         volume.gain.exponentialRampToValueAtTime(.0001, time + duration);
         oscillator.connect(volume).connect(context.destination);
         oscillator.start(time);
