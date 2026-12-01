@@ -174,6 +174,11 @@ function render() {
   const waiting = status === 'waiting';
   const self = members.find(member => member.id === viewer);
   const summary = roomOptions?.roomSummary?.(settings) ?? [];
+  const rules = roomOptions?.ruleSummary?.(settings);
+  const sameRoom = root.dataset.roomId===room.id;
+  const rulesOpen = sameRoom && root.querySelector('[data-room-rules]')?.open;
+  const editorOpen = sameRoom && root.querySelector('[data-rule-editor]')?.open;
+  root.dataset.roomId = room.id;
   const playable = members.length === settings.humans && members.every(member => member.ready);
   const invite = roomLink('./lobby.html', room, mode);
   const gameUrl = roomLink(game.path, room, mode);
@@ -182,6 +187,7 @@ function render() {
     <div class="actions"><button id="invite" class="button secondary" type="button">초대 링크 복사</button></div>
     <input id="invite-fallback" aria-label="초대 링크" readonly value="${escapeHtml(invite.href)}" hidden>
     ${summary.map(line => `<p class="muted">${escapeHtml(line)}</p>`).join('')}
+    ${rules?.length ? `<details data-room-rules ${rulesOpen ? 'open' : ''}><summary>적용 중인 규칙</summary><ul>${rules.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul></details>` : ''}
     <h3>참가자 ${members.length} / ${settings.humans}</h3>
     <ul class="members">
       ${members.map(member => `<li><strong>${escapeHtml(member.name)}${member.id === viewer ? ' (나)' : ''}</strong><span class="${member.ready ? 'ready' : ''}">${member.id === host ? '방장 · ' : ''}${waiting ? member.ready ? '준비 완료' : '준비 전' : '참가'}<span data-presence="${escapeHtml(member.id)}"></span></span></li>`).join('')}
@@ -227,6 +233,8 @@ function render() {
       draft = next;
       if ($('start')) $('start').disabled = true;
     });
+    const editor = form.querySelector('[data-rule-editor]');
+    if (editor && editorOpen) editor.open = true;
     form.onsubmit = event => {
       event.preventDefault();
       command('settings', read());
@@ -287,7 +295,7 @@ function leaveClosed() {
 
 async function attach(next) {
   const game = getGame(next.game);
-  if (!game) throw new Error('이 방의 게임을 열 수 없습니다.');
+  if (!game || requestedGame?.status==='testing' && requestedGame.id!==game.id) throw new Error('이 방의 게임을 확인하세요.');
   const options = await optionsFor(game);
   if (signal.aborted) return;
   detachRoom();
@@ -309,7 +317,7 @@ async function attach(next) {
 
 function command(action, payload = {}) {
   run(async () => {
-    const next = await backend.command(action, room.code, payload);
+    const next = await backend.command(action, room.code, {...payload,game:room.game});
     if (signal.aborted) return;
     if (next.closed) {
       leaveClosed();

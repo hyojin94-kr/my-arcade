@@ -49,7 +49,7 @@ function presets() {
 }
 
 export function mountRules(container,initial,playerCount,changed) {
-  container.innerHTML = `<details class="stack lifeline-rules"><summary>커스텀 규칙과 프리셋</summary>
+  container.innerHTML = `<details class="stack lifeline-rules" data-rule-editor><summary>커스텀 규칙과 프리셋</summary>
     <div class="stack">
       <div class="actions">
         <label class="field">프리셋<select data-preset></select></label>

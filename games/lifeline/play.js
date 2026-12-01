@@ -283,7 +283,7 @@ async function perform(type, payload = {}, actor = human()) {
   try {
     if (room) {
       busy = true;
-      const response = await backend.command(type,code,{...payload,matchId:view.id,version:view.version});
+      const response = await backend.command(type,code,{...payload,game,matchId:view.id,version:view.version});
       if (signal.aborted) return;
       busy = false;
       if (response.rejected) throw new Error(response.rejected);
@@ -521,16 +521,16 @@ on($('home-back'),'click',() => {
 });
 on($('rematch'),'click',async () => {
   if (!room) return startLocal(seats,view.settings);
-  try { await backend.command('rematch',code); location.assign(lobbyURL()); }
+  try { await backend.command('rematch',code,{game}); location.assign(lobbyURL()); }
   catch (error) { feedback(error.message); }
 });
 on($('leave-match'),'click',async () => {
-  try { await backend.command('withdraw',code,{matchId:view.id}); location.assign(lobbyURL()); }
+  try { await backend.command('withdraw',code,{game,matchId:view.id}); location.assign(lobbyURL()); }
   catch (error) { feedback(error.message); }
 });
 on($('close-room'),'click',async () => {
   if (!confirm('현재 방을 폐쇄할까요?')) return;
-  try { await backend.command('close',code,{confirmation:code}); location.assign(lobbyURL()); }
+  try { await backend.command('close',code,{game,confirmation:code}); location.assign(lobbyURL()); }
   catch (error) { feedback(error.message); }
 });
 clockTimer = setInterval(paintClock,500);
