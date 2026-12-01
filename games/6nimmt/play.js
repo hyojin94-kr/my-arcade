@@ -12,7 +12,9 @@ import {
   LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
-import { accent, cardBody, cardTone, createPresenter } from './presentation.js';
+import { accent, createPresenter } from './presentation.js';
+import { cardAppearance, cardBody, cardRecord } from './card-appearance.js';
+import { pointsForDeal } from './variants.js';
 import { autoInput, dealRows, latestReplay, penaltyHistory } from './match-events.js';
 import { animationSpeed, clockOptions, phaseKey, roundOptions } from './play-settings.js';
 import { sixNimmtAudio } from './audio.js';
@@ -255,16 +257,22 @@ function paint(view) {
   updateStatus(view);
   items.render(view);
   itemPresentation.decorate(view);
+  const dealPoints = new Map();
+  const record = (card,round) => {
+    const deal = dealNumber(round)-1;
+    if (!dealPoints.has(deal)) dealPoints.set(deal,pointsForDeal(view,deal));
+    return cardRecord(card,dealPoints.get(deal)?.[card] ?? bull(card),view.rules?.penaltyMax);
+  };
   const history = view.events.slice(0, cursor).filter(entry => entry.round === (view.events[cursor - 1]?.round ?? view.round));
   $('log-panel').hidden = !history.length;
   $('log-panel').toggleAttribute('data-has-history',Boolean(history.length));
-  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${entry.card}번 → ${entry.row + 1}줄${entry.penalty ? ` (${delta(entry.penalty)}점)` : ''}</li>`).join('');
+  $('log').innerHTML = history.map(entry => `<li>${escapeHtml(view.players[entry.seat].name)} · ${record(entry.card,entry.round)} → ${entry.row + 1}줄${entry.penalty ? ` (${delta(entry.penalty)}점)` : ''}</li>`).join('');
   const penalties = penaltyHistory(view, cursor);
   $('penalty-panel').hidden = !penalties.length;
   $('penalty-panel').toggleAttribute('data-has-history',Boolean(penalties.length));
   $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${dealNumber(entry.round)} · 턴 ${turnNumber(entry.round)} · ${escapeHtml(view.players[entry.seat].name)}</strong>
-    <div>${entry.card}번 카드 → ${entry.row + 1}번 줄 · ${delta(entry.penalty)}점 (누적 ${entry.total}점)</div>
-    <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : entry.cause==='overflow' ? '줄 용량 초과' : '이전 기록'} · 가져간 카드 ${entry.taken?.join(', ') ?? '기록 없음'}</div></li>`).join('');
+    <div>${record(entry.card,entry.round)} → ${entry.row + 1}번 줄 · ${delta(entry.penalty)}점 (누적 ${entry.total}점)</div>
+    <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : entry.cause==='overflow' ? '줄 용량 초과' : '이전 기록'} · 가져간 카드 ${entry.taken?.map(card=>record(card,entry.round)).join(' ') ?? '기록 없음'}</div></li>`).join('');
   const completed = Math.floor(cursor/(view.players.length * ROUND_COUNT));
   $('round-log').hidden = !completed;
   $('round-tables').innerHTML = Array.from({length:completed},(_,index)=>scoreTable(view,index+1)).join('');
@@ -403,8 +411,10 @@ function paintActions(view) {
       } else if (own && view.substitutes?.[own.seat]) {
         content = '<p>서버에서 좌석 복구를 기다리고 있습니다.</p>';
       } else if (own && own.pick === null) {
-        content = `<h3>${ownName} · 카드 선택</h3><div class="hand" ${accent(own.seat)}>${own.hand.map(number =>
-          `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-own="true" data-action="select" data-card="${number}" data-penalty="${cardTone(view.penalties?.[number] ?? bull(number))}" aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${view.penalties?.[number] ?? bull(number)}점">${cardBody(number,view.penalties?.[number])}</button>`).join('')}</div>
+        content = `<h3>${ownName} · 카드 선택</h3><div class="hand" ${accent(own.seat)}>${own.hand.map(number => {
+          const points=view.penalties?.[number] ?? bull(number);
+          return `<button type="button" class="card ${selected === number ? 'selected' : ''}" data-own="true" data-action="select" data-card="${number}" ${cardAppearance(number,points,view.rules?.penaltyMax)} aria-pressed="${selected === number}" aria-label="${number}번 카드, 벌점 ${points}점">${cardBody(number,points)}</button>`;
+        }).join('')}</div>
           ${button('선택 확정', 'pick', 'id="confirm-pick"' + (selected === null || running ? ' disabled' : ''))}`;
       } else {
         const waiting = players.filter((player, seat) => !picked[seat]).map(player => escapeHtml(player.name)).join(', ');
@@ -501,7 +511,8 @@ async function accept(view) {
     rendering = controller;
     const newDeck = event && turnNumber(round) === 1 && latest.events[cursor-1]?.round !== round;
     const stage = { ...latest, present, phase:'placing', round, reveal,
-      rows:newDeck ? dealRows(latest,round) ?? displayed.rows : displayed.rows, scores:displayed.scores };
+      rows:newDeck ? dealRows(latest,round) ?? displayed.rows : displayed.rows, scores:displayed.scores,
+      penalties:pointsForDeal(latest,dealNumber(round)-1) };
     if (realtimeClock() && latest.round-round>1) { settle(); return; }
     if (!showTurnDuringMotion()) {
       $('round').textContent = turnLabel(stage);

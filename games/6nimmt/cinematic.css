@@ -182,3 +182,35 @@
 #countdown[data-time-stolen] { box-shadow: inset 2px 0 #eeb36c; }
 #countdown[data-time-stolen] #remaining::before { content: '⌛ '; }
 @media (prefers-reduced-motion: reduce) { #board::after { transition: none; } }
+
+#game .board, #replay-dialog .board {
+  background-image: url("../../assets/felt-grain.svg"),
+    radial-gradient(ellipse at 48% 18%,#7c8aa023 0%,transparent 57%),
+    linear-gradient(145deg,#202c41,#131c2b 67%,#0b1321);
+  box-shadow: inset 0 0 0 1px #dfbd775e,inset 0 0 0 4px #512f1f9e,
+    inset 0 0 0 5px #a67b435e,inset 0 1px 28px #000a,0 11px 20px #0006;
+}
+#game .row { background: radial-gradient(ellipse at 45% 56%,#0d1727b3,#0e182c44 71%,transparent); }
+#game .row.target { background: radial-gradient(ellipse,#af844734,#2c263431); }
+#game .card[data-random][data-penalty="1"] { --crest-opacity: .07; --frame: #92785c; }
+#game .card[data-random][data-penalty="2"] { --crest-opacity: .12; }
+.card[data-baron] { --crest-opacity: .37; }
+:is(.card,.card-grade)[data-penalty="7"] { --foil: linear-gradient(111deg,transparent 20%,#d4a75d36 47%,transparent 67%); }
+#game .card:not(.masked-card), #replay-dialog .card:not(.card-back) {
+  background-image: var(--foil,linear-gradient(174deg,#ffffff11,transparent 36%)),
+    url("../../assets/felt-grain.svg"),var(--paper);
+}
+#game .card.card-back { background: url("../../assets/bull-crest.svg") center / 55% auto no-repeat,
+  repeating-linear-gradient(142deg,#252f43,#252f43 3px,#1a2232 4px,#1a2232 7px); }
+.card-grade {
+  display: inline-block;
+  line-height: 1.1;
+  padding: .12em .29em;
+  white-space: nowrap;
+  border: 1px solid var(--frame,#9c7952);
+  border-radius: 3px;
+  color: var(--ink,#231c19);
+  background: var(--paper,#f0dfc2);
+  font-variant-numeric: tabular-nums;
+}
+.card-grade small { font-size: .85em; }

@@ -1,15 +1,16 @@
 import { bull, dealNumber, rowScore } from './rules.js';
 import { pointsForDeal } from './variants.js';
+import { cardAppearance, cardBody } from './card-appearance.js';
+export { cardTone, cardBody } from './card-appearance.js';
 import { effect } from './effects.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { removeAfter } from '../../shared/page-scope.js';
 
 const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 export const accent = seat => colors[seat] ? `style="--accent:${colors[seat]}"` : '';
-export const cardBody = (number,point=bull(number)) => `<b>${number}</b><span>🐂 ${point}</span>`;
-export const cardTone = points => points>=7 ? 7 : points>=5 ? 5 : points>=3 ? 3 : points;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const cardStyle = (points, seat, viewer) => `data-penalty="${cardTone(points)}" ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
+const cardStyle = (number, points, maximum, seat, viewer) =>
+  `${cardAppearance(number,points,maximum)} ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
 
 function delay(ms, signal) {
   if (signal.aborted) return Promise.resolve();
@@ -107,8 +108,9 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
         ${Array.from({ length:capacity }, (_, slot) => {
           const card = shown[slot];
           if (card === undefined) return `<div class="empty" data-slot="${slot}" aria-hidden="true">·</div>`;
+          if (card === null) return `<div class="card masked-card" data-slot="${slot}" aria-hidden="true"></div>`;
           const point=penalties?.[card] ?? bull(card);
-          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(point,owners.get(card),viewer)}>${cardBody(card,point)}</div>`;
+          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(card,point,view.rules?.penaltyMax,owners.get(card),viewer)}>${cardBody(card,point)}</div>`;
         }).join('')}${controls}</div>`;
     }).join('');
   }
@@ -124,7 +126,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
         <span>${escapeHtml(view.players[seat].name)}${seat === viewer ? ' <small class="own-tag">내 카드</small>' : ''}</span>
         ${masked ? '' : orderBadge(view,seat)}
         <div class="card-turn ${masked && seat !== viewer ? 'face-down' : ''}">
-          <div class="card card-front" ${cardStyle(points,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card,points)}</div>
+          <div class="card card-front" ${cardStyle(card,points,view.rules?.penaltyMax,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card,points)}</div>
           ${masked && seat !== viewer ? '<div class="card card-back" aria-hidden="true"></div>' : ''}
         </div>
       </div>`).join('');
