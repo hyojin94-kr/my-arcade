@@ -1,4 +1,4 @@
-import { itemPool } from './items.js';
+import { itemPool } from './item-catalog.js';
 
 export const CLASSIC = Object.freeze({ version:1,rows:4,capacity:5,penaltyMax:null });
 export const rowOptions = [3,4,5,6];

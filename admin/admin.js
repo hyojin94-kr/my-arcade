@@ -1,4 +1,4 @@
-import { getGame } from '../shared/catalog.js';
+import { getGame } from '../shared/game-catalog.js';
 import { escapeHtml } from '../shared/dom.js';
 import { clearAdminSession, getAdminSupabase, rpc } from '../shared/supabase.js';
 import { dateRange, formatStamp, average, serverMetrics, clientMetrics, exportReport } from './report.js';

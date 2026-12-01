@@ -1,63 +1,10 @@
 # MY ARCADE 개발 가이드
 
-## 프로젝트 구조
-
-- `index.html`은 포털, `lobby.html`은 게임 공통 온라인 대기실이다.
-- `games/6nimmt/`에는 게임 진입점, 순수 규칙 엔진, 화면 제어, 스타일, 배치 효과가 있다.
-- `shared/`에는 포털 등록 정보, 테마, 익명 인증, 방 API, Realtime 수신, Mock 어댑터와 오디오가 있다.
-- `supabase/migrations/`는 공통 데이터/RLS, 게임 규칙, RPC로 순서가 나뉜다. 브라우저에는 게임용 함수와 자신에게 허용된 읽기 권한만 부여한다.
-- `assets/`는 정적 이미지, `tests/`는 JavaScript 및 PostgreSQL 검증이다.
-
-## 공통 모듈과 신규 게임
-
-1. `games/<id>/index.html`에 게임 진입점을 만든다. 게임 목록과 대기실로 돌아가는 상대경로 링크를 제공한다.
-2. `shared/catalog.js`에 게임 ID, 카드 정보, 지원 인원과 모드, 썸네일 및 경로를 추가한다. 포털은 첫 등록 게임을 추천 영역에 표시한다.
-3. 대기실에는 `lobbyBackend(mode)`를 사용한다. 어댑터는 `profile`, `nickname`, `snapshot`, `command`, `watch`를 제공한다. 링크의 `game`, `code`, `mode`를 유지한다. `reconcile`로 Realtime 알림을 한 번에 한 스냅샷 요청으로 수렴시킨다. 브라우저 제스처에서 `gameAudio().unlock()`을 호출한다.
-4. 온라인 등록 시 새 SQL migration으로 `arcade_games`에 ID와 기본 설정을 등록한다. 해당 게임에 한정된 상태 초기화, 검증, 스냅샷 투영을 서버 디스패치와 Mock 어댑터에 연결한다. 각 경기의 문서 상태와 비공개 좌석 데이터를 분리한다. 게임마다 다른 좌석 제약이 필요하면 게임 ID에 따라 설정 검증기를 선택한다.
-5. 오프라인 규칙은 DOM이나 Supabase 의존성 없이 테스트할 수 있어야 한다. SQL과 JavaScript가 동일한 규칙을 유지하도록 배치 순서, 강제 줄 선택, 점수 및 순위 테스트를 갱신한다.
-
-## 배포 및 보안
-
-- GitHub Pages에서 빌드 없이 실행하고, 하위 경로에서 바로 접속할 수 있도록 자산·링크를 상대경로로 작성한다. 이미지와 애니메이션은 브라우저에서 처리한다.
-- Supabase 연결은 설정된 온라인 모드에서 지연 로드한다. 익명 인증 및 Presence, RLS와 서버 판정을 사용한다. 방 ID와 일치하는 회원만 구독하고, 게임 명령은 방 잠금과 좌석, 라운드, 경기 ID를 검사한다.
-- 게임 전용 Supabase의 공개 Project URL과 Publishable Key만 프런트엔드에 둔다. INNOUT의 리포지토리, 사용자, 키, 인프라를 사용하지 않는다.
-- 보유 카드 및 확정 전 선택은 공개 스냅샷이나 Realtime에 넣지 않는다. NPC 함수에는 자기 손패, 공개 보드·기록, 상대 수만 전달한다. 서버 쿼리와 정책은 새 migration 파일에서 수정한다.
-- 네트워크 알림은 의미 있는 변경으로 제한한다. 권한 있는 DB 관리자만 만료 정리를 예약한다.
-
-## 운영 자동 배포
-
-- `main`이 GitHub Pages와 Supabase의 운영 소스다. Pages는 `main`의 루트를 게시한다. Supabase는 게임 전용 `arcade-games`의 GitHub Integration으로 루트의 `supabase/`를 읽는다. Deploy to production을 켜고 Automatic branching을 끈 구성을 유지한다.
-- 운영에 배포된 SQL은 수정하거나 재실행하지 않는다. 새 버전의 migration을 추가하고 로컬에서 테스트한다. 운영에는 GitHub Integration이 migration 이력에 없는 버전만 적용한다.
-- 공개 페이지와 백엔드의 배포 완료 시점은 다를 수 있다. 호환 DB 변경을 먼저 배포하고 적용을 확인한 다음 그 변경을 사용하는 UI를 활성화한다.
-- `main`에 반영한 뒤 Pages의 배포 SHA와 Supabase의 Deployments 및 migration 이력을 확인한다. 별도 배포용 GitHub Actions, DB 비밀번호, Secret Key, Service Role Key를 추가하지 않는다. 운영 Auth 설정은 Supabase 대시보드에서 관리한다.
-- 실제 검증에는 독립 브라우저 프로필을 사용한다. Mock은 `mode=mock`으로 열고 같은 출처의 두 탭에서 확인한다. 실서버 익명 세션은 방을 만들거나 참가할 때 생성한다.
-
-## 변경 및 검증
-
-- 기존 2인 + NPC 4명, NPC별 난이도·이름, 플레이어 색, 순차 배치와 효과, 소리 토글, 속도, 최종 순위를 보존한다.
-- `npm test`로 오프라인 규칙과 Mock을 확인한다. `npm ci && npm run test:sql`로 임시 PostgreSQL에서 RPC와 RLS를 검증한다.
-- 포털에서 320px 이상 화면, 키보드, 모바일 터치, 싱글·로컬, 새 탭 두 개를 사용하는 Mock, 직접 URL 접속과 새로고침을 확인한다. 실제 Supabase 환경이 준비된 뒤에는 서로 다른 세션의 Realtime 및 재접속도 확인한다.
-
-
-## 젝스님트 실시간 입력과 연출
-
-- `arcade_command`의 방 잠금 안에서 서버 마감, 입력, NPC 대체, 방장 이전을 판정한다. 익명 사용자 본인의 `pulse`만 좌석 활동 유예를 갱신한다. Presence는 화면 표시를 위한 신호다.
-- `pulse`는 입력 마감, 자동 대체 동작, 좌석 유예 갱신 시에만 실행한다. 30초 유예에서 정상적인 좌석의 갱신은 약 15초 간격이며 점수·상태가 바뀔 때 방 버전을 올린다. 카운트다운 막대는 브라우저에서 그린다. 참가 브라우저가 없으면 다음 복귀 요청에서 진행을 이어간다.
-- `presentation.js`는 공개 이벤트를 이용해 공개, 정렬, 카드 비행, 벌점 및 착지를 보여 준다. `match-events.js`의 다시보기는 완료 라운드의 공개 상태와 이벤트만 넘긴다. 서버의 timed input 여유와 느린 연출 최대 시간을 함께 검증한다.
-- 회귀 테스트에 동일한 라운드/슬롯의 중복 동작, 서버 만료 후 자동 제출과 강제 줄 선택, 좌석 복귀, 공개 이벤트에 기반한 벌점 및 다시보기를 포함한다.
-
-
-## v1.3 화면과 경기 전환
-
-- 배치 예상과 순서는 `strategy.js`에서 공개 보드, 자기 카드, 공개된 순서로만 계산한다. 결과와 시상식은 공개 이벤트의 누적 점수를 사용한다.
-- 내부 `round`와 이벤트 시퀀스는 경기 전체에서 증가한다. 화면에는 10턴을 한 라운드로 묶어 보여 준다. 새 덱에서 카드 번호가 다시 사용되므로 소유자 렌더링은 해당 덱의 이벤트만 참조한다.
-- `opensAt`은 공통 타이머의 시작 기준이다. 유효한 제출은 `opensAt` 이전에도 받아들이고, 자동 제출과 공통 마감·턴 검증은 서버에 유지한다. 변화 없는 `pulse`는 시각과 유예 메타데이터만 돌려준다.
-- 감정표현은 같은 Realtime 연결의 방·경기·발신자별 비공개 토픽을 쓴다. RLS가 멤버만 수신하고 본인만 해당 토픽으로 보낼 수 있게 한다. 클라이언트는 허용된 이모지와 발신자별 표시 간격을 검사한다.
-- 화면 모드, 배치 예상, 소리·속도, 감정표현 표시 설정은 `shared/preferences.js`의 브라우저 저장소만 사용한다. 화면 전환이 경기 명령이나 구독 갱신을 유발하지 않도록 유지한다.
-
-## 공통 사용량과 관리자 화면
-
-- 온라인 게임은 공통 `game_id`, 서버의 `arcade_games`, 브라우저의 `shared/catalog.js`를 사용한다. 기존 Supabase 프로젝트와 공통 인증·방 API를 사용하면 관리자 필터와 기본 명령 계측에 자동 반영된다.
-- 게임별 독립 규칙 엔진은 서버에서 판정한다. 라운드·턴·실제 참가·중도 이탈처럼 게임별 이벤트는 공개 진행 상태에서 집계한 뒤 서버의 공통 `arcade_private.usage_add`에 전달한다. 비공개 손패, 닉네임, 요청·메시지 원문을 사용량 데이터에 넣지 않는다.
-- 브라우저 표본은 공통 온라인 어댑터가 기존 명령에 포함한다. Offline·Mock·튜토리얼에서 통계 때문에 새 연결을 열거나 추가 타이머와 서버 요청을 만들지 않는다.
-- 관리자 세션과 플레이어 세션을 분리한다. 모든 관리 RPC에 `arcade_private.require_admin()`을 적용한다. 방 생성 잠금은 서버에서 신규 생성에만 적용한다. [인수인계](docs/admin-setup.md)
+- GitHub Pages에서 실행하는 정적 HTML/CSS와 브라우저 ES 모듈이다. 포털은 `index.html`, 대기실은 `lobby.html`, 게임은 `games/<id>/index.html`에서 시작한다. 링크와 자산 경로는 Pages 하위 경로에서도 열리도록 상대경로로 쓴다.
+- 게임 등록과 출시 상태는 `shared/game-catalog.js`에서 관리한다. 신규 게임은 독립 디렉터리에 구현하고 등록 항목에 정적 진입점과 필요한 대기실·Mock 로더를 연결한다. 포털은 `released` 게임만 공개한다. [등록 절차와 코드 맵](docs/arcade-core.md)
+- 공통 인증과 방 RPC는 `shared/{auth,lobby,supabase}.js`, 연결·재동기화는 `shared/{realtime,reactions}.js`에 있다. 공통 UI와 설정은 `shared/{arcade.css,player-preferences.js,page-scope.js}`에 있다. 게임별 규칙, NPC, 아이템, 경기 설정, 비공개 정보 투영은 게임 모듈이 맡는다.
+- 변경할 게임의 `AGENTS.md`와 진입점부터 읽고, 빌드·테스트·호출 경로가 직접 연결된 모듈을 추가로 확인한다. 게임 간 import를 두지 않는다. 공용 모듈에서 게임으로 향하는 연결은 카탈로그의 지연 로더를 사용한다. 기존 게임의 URL, 저장 키 호환성, 디자인, 룰을 보존한다.
+- `npm ci` 후 `npm test`로 전체 JavaScript를 확인한다. `npm run test:core`, `npm run test:6nimmt`, `npm run test:mock`으로 좁혀 실행할 수 있다. 공통 동작 변경은 전체 테스트와 브라우저 흐름을 확인한다. `npm run test:sql`은 배포 대상 SQL, `npm run test:sql:draft`는 임시 DB의 추가 초안을 검증한다. 브라우저 명령은 코드 맵에 있다.
+- 온라인 경기의 권한과 행동은 서버가 검증한다. 유저 본인만 자기 손패와 비공개 정보를 읽으며 NPC는 자기 손패와 공개 정보를 사용한다. 익명 플레이어와 관리자 세션은 분리한다. 브라우저에는 게임 전용 프로젝트의 공개 URL과 Publishable Key만 둔다.
+- Pages와 운영 Supabase의 배포 소스는 `main`이다. Supabase GitHub Integration은 루트의 `supabase/`를 읽으며 자동 브랜칭은 끈다. 이미 배포된 SQL은 편집하거나 수동으로 재실행하지 않는다. 승인 전에는 검토 SQL을 `docs/sql/`에 둔다. 호환 DB를 먼저 검증하고 프런트엔드를 이어서 검증한다. 별도 운영 비밀 값이나 배포 워크플로를 추가하지 않는다. [운영 설정](README.md#운영-배포) · [관리자 인수인계](docs/admin-setup.md)
+- 안정적인 배포 URL의 모듈을 이동하거나 내보내는 이름과 데이터 형식을 바꿀 때는 직전 배포의 캐시 호환 모듈을 유지하고 `tests/browser.py --previous-url`로 전환기를 검증한다. 기존 호환 진입점은 신규 코드에서 사용하지 않는다.

@@ -6,16 +6,18 @@ export function cleanNickname(value) {
   return name;
 }
 
-export async function anonymousProfile(client) {
+export async function anonymousProfile(client, signal) {
   const current = await client.auth.getSession();
+  signal?.throwIfAborted();
   if (current.error) throw current.error;
   if (!current.data.session) return null;
-  return rpc(client, 'arcade_profile', { p_nickname: null });
+  return rpc(client, 'arcade_profile', { p_nickname: null },signal);
 }
 
-export async function setNickname(client, nickname) {
+export async function setNickname(client, nickname, signal) {
   const name = cleanNickname(nickname);
   const current = await client.auth.getSession();
+  signal?.throwIfAborted();
   if (current.error) throw current.error;
   if (!current.data.session) {
     const { error } = await client.auth.signInAnonymously();
@@ -24,5 +26,5 @@ export async function setNickname(client, nickname) {
     }
     if (error) throw error;
   }
-  return rpc(client, 'arcade_profile', { p_nickname: name });
+  return rpc(client, 'arcade_profile', { p_nickname: name },signal);
 }

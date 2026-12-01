@@ -2,6 +2,7 @@ import { bull, dealNumber, rowScore } from './rules.js';
 import { pointsForDeal } from './variants.js';
 import { effect } from './effects.js';
 import { escapeHtml } from '../../shared/dom.js';
+import { removeAfter } from '../../shared/page-scope.js';
 
 const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 export const accent = seat => colors[seat] ? `style="--accent:${colors[seat]}"` : '';
@@ -224,7 +225,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     const entries = [...row.querySelectorAll('.card')];
     entries.forEach(card => card.classList.add('penalty-card'));
     frame(entries[0],score);
-    effect(row,event,false,{shatter:false,label:false,layer});
+    effect(row,event,false,{shatter:false,label:false,layer,signal});
     audio.play('boom');
     await Promise.all(entries.map(async (entry,index) => {
       await delay(duration(index*46),signal);
@@ -236,7 +237,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     pop.textContent=`${event.penalty>0?'+':''}${event.penalty}점`;
     score.querySelector('.score-gain')?.remove();
     score.append(pop);
-    setTimeout(()=>pop.remove(),650);
+    removeAfter(pop,650,signal);
     const number = score.querySelector('b');
     const total = event.scores[event.seat];
     const started = performance.now();
@@ -289,7 +290,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     drawScores(landed,layer === document.body);
     source?.closest('.revealed')?.remove();
     reveal.hidden = reveal.children.length === 0;
-    effect(board.children[event.row],event,true,{layer});
+    effect(board.children[event.row],event,true,{layer,signal});
     audio.play('place');
     await delay(duration(200),signal);
   }

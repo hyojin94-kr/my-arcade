@@ -1,11 +1,13 @@
 import { emojis, reactionCooldown } from '../../shared/reactions.js';
+import { removeAfter } from '../../shared/page-scope.js';
 
-export function bindGameReactions({panel,buttons,status,scores,enabled}) {
+export function bindGameReactions({panel,buttons,status,scores,enabled,signal}) {
   let connection;
   let matchId;
   let pausedUntil = 0;
   let ready = false;
   let timer;
+  let bubbles = new AbortController();
   let players = [];
   let viewer;
 
@@ -32,7 +34,7 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     bubble.textContent = emojis[key][0];
     bubble.setAttribute('aria-label',emojis[key][1]);
     plaque.append(bubble);
-    setTimeout(()=>bubble.remove(),2400);
+    removeAfter(bubble,2400,bubbles.signal);
     return bubble;
   }
 
@@ -42,7 +44,8 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     matchId = undefined;
     ready = false;
     pausedUntil = 0;
-    scores.querySelectorAll('.seat-reaction').forEach(bubble=>bubble.remove());
+    bubbles.abort();
+    bubbles = new AbortController();
     clearTimeout(timer);
     applyAvailability();
   }
@@ -70,21 +73,28 @@ export function bindGameReactions({panel,buttons,status,scores,enabled}) {
     applyAvailability();
     clearTimeout(timer);
     timer=setTimeout(applyAvailability,reactionCooldown);
+    const current = connection;
     const bubble=show(viewer,control.dataset.emoji);
     try {
-      if (!await connection.send(control.dataset.emoji)) {
+      const sent = await current.send(control.dataset.emoji);
+      if (current === connection && !sent) {
         bubble?.remove();
         status.textContent='실시간 연결을 확인한 후 다시 보내세요.';
       }
     } catch {
+      if (current !== connection) return;
       bubble?.remove();
       status.textContent='감정표현을 보내지 못했습니다.';
     }
-  });
+  },{ signal });
 
   enabled.addEventListener('change',()=>{
-    if (!enabled.checked) scores.querySelectorAll('.seat-reaction').forEach(bubble=>bubble.remove());
+    if (!enabled.checked) {
+      bubbles.abort();
+      bubbles = new AbortController();
+    }
     applyAvailability();
-  });
+  },{ signal });
+  signal?.addEventListener('abort',close,{ once:true });
   return { update, close };
 }

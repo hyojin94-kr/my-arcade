@@ -1,6 +1,8 @@
+import { removeAfter } from '../../shared/page-scope.js';
+
 const particles = ['#ff7043', '#ffda79', '#fff'];
 
-export function effect(row, { penalty }, landing, { shatter = true, label = true, layer = document.body } = {}) {
+export function effect(row, { penalty }, landing, { shatter = true, label = true, layer = document.body, signal } = {}) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const exploding = penalty > 0 && !landing;
   const target = landing ? row.querySelector('.fresh') : row;
@@ -15,7 +17,7 @@ export function effect(row, { penalty }, landing, { shatter = true, label = true
     node.setAttribute('aria-hidden', 'true');
     Object.assign(node.style, { left, top });
     layer.append(node);
-    setTimeout(() => node.remove(), duration);
+    removeAfter(node,duration,signal);
     return node;
   }
 

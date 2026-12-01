@@ -1,30 +1,35 @@
 import { applyItem, ITEMS } from './items.js';
 import { bindItemPanel } from './item-ui.js';
-import { setHousePreset,setupHouseControls } from '../../shared/house-settings.js';
+import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
-import { bindLayout, bindPreference, preferences } from '../../shared/preferences.js';
+import { bindLayout, bindPreference } from '../../shared/player-preferences.js';
+import { gamePreferences, setGamePreference } from './preferences.js';
 import {
   LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
 } from './rules.js';
 import { accent, cardBody, cardTone, createPresenter } from './presentation.js';
 import { autoInput, dealRows, latestReplay, penaltyHistory } from './match-events.js';
-import { animationSpeed, clockOptions, phaseKey, roundOptions } from '../../shared/play-settings.js';
-import { gameAudio } from '../../shared/audio.js';
+import { animationSpeed, clockOptions, phaseKey, roundOptions } from './play-settings.js';
+import { sixNimmtAudio } from './audio.js';
+import { createPageScope } from '../../shared/page-scope.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
-import { ROOM_CODE } from '../../shared/lobby-rules.js';
+import { ROOM_CODE } from '../../shared/room-rules.js';
 import { reconcile } from '../../shared/realtime.js';
 
 const $ = id => document.getElementById(id);
+const { signal, dispose } = createPageScope();
+const listener = { signal };
+const gamePrefs = { read:gamePreferences, write:setGamePreference, signal };
 let applyingLocalPreset=false;
 const localRules=setupHouseControls($('local-house'),null,()=>{
   if (!applyingLocalPreset) $('local-preset').value='custom';
 },{itemsAvailable:true,timed:()=>Number($('local-time').value)>0});
-const audio = gameAudio(() => $('sound').checked);
+const audio = sixNimmtAudio(() => $('sound').checked);
 const params = new URLSearchParams(location.search);
 const code = params.get('code')?.toUpperCase();
 const local = !params.has('code');
@@ -37,7 +42,7 @@ const realtimeClock=()=>!local && ['timer','hardcore'].includes(gameMode());
 function syncSpeed() {
   const locked=['timer','hardcore'].includes(gameMode());
   if (locked) $('speed').value=String(speed());
-  else if ($('speed').disabled) $('speed').value=String(preferences().speed);
+  else if ($('speed').disabled) $('speed').value=String(gamePreferences().speed);
   $('speed').disabled=locked;
   $('fixed-speed').hidden=!locked;
   if (locked) $('fixed-speed').textContent=gameMode()==='hardcore' ? '하드코어 · 빠른 속도' : '타이머 · 보통 속도';
@@ -45,19 +50,19 @@ function syncSpeed() {
 const dialog = $('replay-dialog');
 const tools = $('game-tools');
 $('open-tools').onclick = $('compact-tools').onclick = () => tools.showModal();
-bindPreference('speed','speed');
-bindPreference('sound','sound');
-bindPreference('show-reactions','reactions');
+bindPreference('speed','speed',undefined,gamePrefs);
+bindPreference('sound','sound',undefined,listener);
+bindPreference('show-reactions','reactions',undefined,listener);
 const gameReactions = bindGameReactions({
   panel:$('reaction-panel'), buttons:$('reaction-buttons'), status:$('reaction-status'),
-  scores:$('scores'), enabled:$('show-reactions'),
+  scores:$('scores'), enabled:$('show-reactions'), signal,
 });
 const reactionToggle = $('reaction-toggle');
 reactionToggle.onclick = () => {
   const expanded = reactionToggle.getAttribute('aria-expanded') === 'true';
   reactionToggle.setAttribute('aria-expanded', String(!expanded));
 };
-bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); });
+bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); },gamePrefs);
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
 const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
 const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
@@ -105,8 +110,8 @@ const drawItems=bindItemPanel(async request=>{
 });
 const delta=points=>points>0 ? '+'+points : String(points);
 
-document.addEventListener('pointerdown', () => audio.unlock());
-document.addEventListener('keydown', () => audio.unlock());
+document.addEventListener('pointerdown', () => audio.unlock(),listener);
+document.addEventListener('keydown', () => audio.unlock(),listener);
 
 const errorText = message => {
   $('error').hidden = !message;
@@ -141,6 +146,7 @@ function setupFields() {
 }
 
 function resetDisplay() {
+  offlineMatch = undefined;
   rendering?.abort();
   rendering = undefined;
   if (dialog.open) dialog.close();
@@ -345,7 +351,7 @@ function paintClock() {
 
 function schedulePulse(backoff = 0) {
   clearTimeout(pulseTimer);
-  if (local || !latest || withdrawing || pulseRunning) return;
+  if (signal.aborted || local || !latest || withdrawing || pulseRunning) return;
   const { deadline, ownLease, nextLease, opensAt, phase, pending, picked, substitutes } = latest;
   const now = serverNow();
   const dates = [];
@@ -361,11 +367,12 @@ function schedulePulse(backoff = 0) {
 }
 
 async function pulse() {
-  if (!latest || withdrawing || pulseRunning) return;
+  if (signal.aborted || !latest || withdrawing || pulseRunning) return;
   pulseRunning = true;
   let backoff = 0;
   try {
-    apply(await backend.command('pulse',code,{ matchId:latest.id, revision }));
+    const next = await backend.command('pulse',code,{ matchId:latest.id, revision });
+    if (!signal.aborted) apply(next);
   } catch {
     backoff = 2500;
   } finally {
@@ -526,7 +533,7 @@ async function accept(view) {
   if (ended) {
     audio.play('win');
     const winners = $('action').querySelector('.place-1');
-    if (winners) effect(winners,{penalty:0},true);
+    if (winners) effect(winners,{penalty:0},true,{signal});
   }
 }
 
@@ -564,20 +571,16 @@ dialog.addEventListener('close',() => {
   replay?.abort();
   replay = undefined;
   if (latest && !rendering) paint(latest);
-});
+},listener);
 
 function leaveClosed() {
   withdrawing=true;
-  clearTimeout(pulseTimer);
-  rendering?.abort();
-  channelStop?.();
-  gameReactions.close();
-  drawItems(null);
+  dispose();
   location.replace(`../../lobby.html?game=6nimmt&mode=${readMode(params)}&closed=1`);
 }
 
 function apply(room) {
-  if (room.game !== '6nimmt') return errorText('이 방은 다른 게임에 속합니다.');
+  if (signal.aborted || room.game !== '6nimmt') return;
   if (room.revision < revision) return;
   if (!room.match) {
     location.replace($('lobby-link').href);
@@ -668,8 +671,8 @@ async function perform(event) {
   }
 }
 
-$('action').addEventListener('click', perform);
-$('board').addEventListener('click', perform);
+$('action').addEventListener('click', perform,listener);
+$('board').addEventListener('click', perform,listener);
 $('local-preset').onchange=()=>{
   const preset=$('local-preset').value;
   applyingLocalPreset=true;
@@ -685,11 +688,11 @@ $('local-clock-mode').onchange=()=>{
   $('local-house').dispatchEvent(new Event('change'));
 };
 $('local-time').onchange=()=>{ $('local-clock-mode').value=Number($('local-time').value) ? 'timer' : 'normal'; $('local-house').dispatchEvent(new Event('change')); };
-$('mode').addEventListener('change', setupFields);
+$('mode').addEventListener('change', setupFields,listener);
 $('setup-form').addEventListener('submit',event=>{
   event.preventDefault();
   try { startOffline(); } catch(error) { errorText(error.message); }
-});
+},listener);
 $('reset').addEventListener('click', () => {
   if (confirm('새 게임을 설정할까요? 현재 게임은 종료됩니다.')) {
     resetDisplay();
@@ -698,34 +701,35 @@ $('reset').addEventListener('click', () => {
     $('setup').hidden = false;
     if (tools.open) tools.close();
   }
-});
+},listener);
 
-if (local) {
-  setupFields();
-  $('setup').hidden = false;
-} else {
+async function connectRoom() {
   $('reset').hidden = true;
   const mode = readMode(params);
   const waitingRoom = roomLink('../../lobby.html', { code, game: '6nimmt' }, mode);
   $('lobby-link').href = $('tools-lobby-link').href = waitingRoom;
   try {
     if (!ROOM_CODE.test(code)) throw new Error('초대 코드가 올바르지 않습니다.');
-    backend = await lobbyBackend(mode);
+    backend = await lobbyBackend(mode,{ signal });
     if (!await backend.profile()) throw new Error('대기실에서 먼저 방에 참가하세요.');
     const current = await backend.snapshot(code, true);
+    if (signal.aborted) return;
+    if (current.game !== '6nimmt') throw new Error('이 방은 다른 게임에 속합니다.');
     apply(current);
     refresh = reconcile(() => backend.snapshot(code,true),apply,error=>{
       if (error.code==='PT410') leaveClosed(); else errorText(error.message);
-    },()=>!withdrawing);
+    },()=>!withdrawing && !signal.aborted);
     channelStop = backend.watch(current, refresh, (connected, members) => {
       present = connected ? members : null;
       info(mode === 'mock' ? 'Mock 온라인 경기' : connected ? '온라인 · 실시간 연결됨' : '실시간 연결을 다시 기다리는 중입니다.');
       if (latest && !rendering) presenter.drawScores({ ...latest, present });
     },leaveClosed);
     if (roomSettings?.replaceMissing) pulse();
-    window.addEventListener('pagehide', event => { if (!event.persisted) { channelStop(); gameReactions.close(); } });
+    window.addEventListener('pageshow', event => { if (event.persisted) refresh(); },listener);
   } catch (error) {
-    if (error.code==='PT410') leaveClosed(); else errorText(error.message);
+    if (!signal.aborted) {
+      if (error.code==='PT410') leaveClosed(); else errorText(error.message);
+    }
   }
 }
 
@@ -758,17 +762,33 @@ $('close-room').onclick=async()=>{
   }
 };
 
-setInterval(paintClock,200);
+const clockTicker = setInterval(paintClock,200);
+signal.addEventListener('abort', () => {
+  clearInterval(clockTicker);
+  clearTimeout(localTimer);
+  clearTimeout(pulseTimer);
+  rendering?.abort();
+  replay?.abort();
+  channelStop?.();
+  audio.dispose();
+},{ once:true });
+
+if (local) {
+  setupFields();
+  $('setup').hidden = false;
+} else {
+  await connectRoom();
+}
 document.addEventListener('visibilitychange',() => {
   if (document.hidden && rendering) settle();
   else if (roomSettings?.replaceMissing) pulse();
   else schedulePulse();
-});
+},listener);
 window.addEventListener('online',() => {
   if (roomSettings?.replaceMissing) pulse();
   else schedulePulse();
-});
+},listener);
 bindLayout($('layout-mode'), () => {
   if (rendering) settle();
   if (dialog.open) dialog.close();
-});
+},signal);

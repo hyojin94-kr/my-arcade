@@ -200,3 +200,7 @@ nav a { padding-block: .75rem; }
   .game-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,215px),1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.house-controls > :not(summary) { margin-block-start:8px; }
+.house-controls fieldset { border:0; padding:0; min-width:0; }
+.house-controls fieldset:disabled { opacity:.65; }

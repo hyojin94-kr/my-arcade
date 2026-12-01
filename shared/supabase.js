@@ -30,8 +30,9 @@ export function clearAdminSession() {
   for (const suffix of ['', '-user', '-code-verifier']) sessionStorage.removeItem(adminStorageKey + suffix);
 }
 
-export async function rpc(client, name, args) {
-  const { data, error, status } = await client.rpc(name, args);
+export async function rpc(client, name, args, signal) {
+  const request = client.rpc(name,args);
+  const { data, error, status } = await (signal ? request.abortSignal(signal) : request);
   if (error?.code === 'PGRST202') {
     throw new Error('게임 서버 배포를 기다리는 중입니다. 잠시 후 다시 시도해 주세요.');
   }
