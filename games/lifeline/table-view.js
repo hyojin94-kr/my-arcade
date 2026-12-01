@@ -20,7 +20,7 @@ function arrange(parent,nodes) {
 export function createTable($) {
   const hand = new Map();
   const seats = new Map();
-  let match, laneNodes = [], lanes = [], piles = [];
+  let match, laneNodes = [], lanes = [], piles = [], turn = 0;
 
   function ensure(view) {
     if (match===view.id) return false;
@@ -31,10 +31,11 @@ export function createTable($) {
     lanes = lanesFor(view.settings);
     $('lanes').dataset.size = lanes.length;
     $('lanes').innerHTML = lanes.map(({id,label,icon},index) =>
-      `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${index && lanes[index-1].id!==id ? 'data-group-start' : ''}>
+      `<div class="ll-pile-slot" data-slot="${index}"><button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${index && lanes[index-1].id!==id ? 'data-group-start' : ''}>
         <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
-        <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>`).join('');
-    laneNodes = [...$('lanes').children];
+        <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>
+        <button class="ll-pile-history" type="button" aria-label="${label} 기록" aria-controls="pile-history" aria-expanded="false" data-label="${label}"><span aria-hidden="true">≡</span></button></div>`).join('');
+    laneNodes = [...$('lanes').querySelectorAll('.ll-lane')];
     return true;
   }
 
@@ -42,6 +43,20 @@ export function createTable($) {
     const pile = laneNodes[index].querySelector('.ll-stack');
     pile.toggleAttribute('data-buried',piles[index].length>4);
     pile.innerHTML = stackCards(lanes[index].anchor,piles[index]);
+    colorCards(pile);
+  }
+
+  function colorCards(pile) {
+    for (const card of pile.querySelectorAll('[data-turn]')) {
+      const age = turn-Number(card.dataset.turn);
+      card.dataset.ownerAge = age<=0 ? 'current' : age===1 ? 'previous' : 'older';
+    }
+  }
+
+  function updateTurn(value) {
+    if (turn===value) return;
+    turn = value;
+    for (const lane of laneNodes) colorCards(lane);
   }
 
   function destination(index) {
@@ -62,6 +77,7 @@ export function createTable($) {
 
   function reset(view) {
     ensure(view);
+    turn = view.turn;
     piles = laneEvents(view.history,lanes.length);
     for (const index of lanes.keys()) paintPile(index);
   }
@@ -149,7 +165,8 @@ export function createTable($) {
     }
   }
 
-  return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,
+  return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,updateTurn,
+    events:index => piles[index] ?? [],
     handNodes:() => hand,
     handPositions:() => new Map([...hand].map(([card,node]) => [card,node.getBoundingClientRect()])),
     arrivals(cards) { for (const card of cards) hand.get(card)?.setAttribute('data-arriving',''); },

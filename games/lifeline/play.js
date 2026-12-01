@@ -3,6 +3,7 @@ import { SIGNALS, newMatch, applyAction, projection, placement, auditState, canE
 import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
 import { createTable } from './table-view.js';
+import { actionLabel, pileHistory, placementNames as kinds } from './table-history.js';
 import { installDrag } from './table-drag.js';
 import { mockPileIntent } from './table-intent.js';
 import { tableTransitions } from './table-transitions.js';
@@ -48,7 +49,6 @@ const feedback = (message = '') => { $('feedback').textContent = message; };
 const count = (end) => Array.from({length:end},(_,i) => [i+1,i+1]);
 const persistPrefs = () => writeStorage(prefKey,settings);
 const now = () => Date.now();
-const kinds = {forward:'일반 배치',relay:'교차 배치',return:'역방향 배치'};
 const lanes = () => lanesFor(view.settings);
 const board = createTable($);
 
@@ -59,10 +59,11 @@ let reactions, reactionMatch, serverOffset = 0, replayStep = 0;
 let replayEvents = [];
 let intent, dragCard = null, dragLane = null;
 const origins = new Map();
+const historyPanel = pileHistory({lanes:$('lanes'),panel:$('pile-history'),events:board.events,view:() => view,signal});
 let resyncing = false, paintedResult;
 const placementSound = ({kind}) => audio.play(kind==='forward' ? 'place' : kind);
 const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:motion,
-  onPlace:placementSound,onDraw:() => audio.play('deal'),onIdle:() => {
+  onPlace:event => { placementSound(event); showLast(event); historyPanel.refresh(); },onDraw:() => audio.play('deal'),onIdle:() => {
     if (!view) return;
     board.deck(view.remaining,cardCount(view.settings));
     if (view.result) finishResult();
@@ -71,6 +72,7 @@ const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:moti
 
 function stopEffects() {
   effects.clear();
+  historyPanel.close();
   drag.reset();
   origins.clear();
   if (!view) return;
@@ -113,6 +115,7 @@ let scene = 'home';
 const setScene = target => {
   if (scene===target) return;
   scene = target;
+  historyPanel.close();
   for (const id of ['home','tutorial','arena','result']) $(id).hidden = id!==target;
   window.scrollTo({top:0,behavior:'instant'});
 };
@@ -166,7 +169,10 @@ function recordResult(next) {
   writeStorage(recordsKey,{recent:[{id:next.id,remaining:cardCount(next.settings)-next.history.length,turns:next.turn},...rows].slice(0,15)});
 }
 function label(event, table = lanes()) {
-  return `${html(view.players[event.seat].name)} · ${event.previous} → ${event.card} · ${table[event.lane].label} · ${kinds[event.kind]}`;
+  return actionLabel(event,view.players,table[event.lane].label);
+}
+function showLast(event) {
+  $('last-event').innerHTML = event ? label(event) : '배치할 카드를 고르세요.';
 }
 function paintResult() {
   recordResult(view);
@@ -210,7 +216,6 @@ const highlight = () => { if (view) board.highlights(view,dragCard ?? selected,p
 
 function render() {
   const acting = ownTurn();
-  const last = view.history.at(-1);
   const rules = view.settings;
   const table = lanes();
   const turnName = view.players[view.seat].name;
@@ -223,7 +228,7 @@ function render() {
   const bottom = view.own>=0 ? view.own : state && view.players[view.seat].level==='human' ? view.seat : localHuman ?? view.seat;
   board.updateSeats(view,bottom);
   highlight();
-  $('last-event').innerHTML = last ? label(last) : '배치할 카드를 고르세요.';
+  board.updateTurn(view.turn);
   const minimum = minimumToEnd(view,view.players[view.seat].count);
   $('turn-progress').textContent = `${view.placed}${rules.unlimited ? '' : '/'+rules.max}장 · 최소 ${minimum}장`;
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
@@ -249,6 +254,7 @@ function accept(next) {
   const continuing = previous?.id===next.id && !resyncing;
   if (previous && (!continuing || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length)) {
     intent?.clear();
+    if (!continuing) historyPanel.close();
     if (dragCard!==null && (!next.hand.includes(dragCard) || next.turn!==previous.turn)) drag.cancel();
   }
   if (!continuing || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
@@ -271,6 +277,8 @@ function accept(next) {
       for (const step of steps) if (step.type==='place') board.land(step.event);
     }
     board.deck(next.remaining,total);
+    showLast(next.history.at(-1));
+    historyPanel.refresh();
     if (steps.length) {
       const last = steps.findLast(step => step.type==='place');
       if (last) placementSound(last.event);
@@ -285,6 +293,8 @@ function accept(next) {
     board.reset({...next,history:next.history.slice(0,next.history.length-actions)});
     const replayDraws = steps.reduce((sum,step) => sum+(step.type==='draw' ? step.count : 0),0);
     board.deck(next.remaining+replayDraws,total);
+    showLast(next.history.at(-actions-1));
+    historyPanel.refresh();
   }
   resyncing = false;
   if (next.result && !steps.length && !effects.pending) { finishResult(); return; }
@@ -368,6 +378,7 @@ const drag = installDrag({hand:$('hand'),signal,duration:motion,
   hover(card,lane) {
     dragCard = card;
     dragLane = lane;
+    historyPanel.dragging(card!==null);
     highlight();
     if (card===null) intent?.cancel();
     else intent?.candidate(lane);

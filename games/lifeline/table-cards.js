@@ -9,10 +9,10 @@ export function cardFace(card, classes = '', attributes = '') {
 export function stackCards(anchor, events) {
   const tail = events.slice(-visibleCards);
   const cards = tail.length<visibleCards ? [{card:anchor,anchor:true},...tail] : tail;
-  return cards.map(({card,anchor:anchorCard,kind,seat},i) => {
+  return cards.map(({card,anchor:anchorCard,kind,seat,turn},i) => {
     const top = i===cards.length-1;
     return cardFace(card,`ll-stack-card${top ? ' ll-top' : ''}${anchorCard ? ' ll-anchor' : ''}`,
-      `style="--pile-offset:${i}" aria-hidden="true"${top && kind ? ` data-play="${kind}" data-owner="${seat}"` : ''}`);
+      `style="--pile-offset:${i}" aria-hidden="true"${kind ? ` data-play="${kind}" data-owner="${seat}" data-turn="${turn}"` : ''}`);
   }).join('');
 }
 
