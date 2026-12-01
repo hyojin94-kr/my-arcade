@@ -3,11 +3,12 @@ import { bindItemPanel } from './item-ui.js';
 import { bindItemPresentation } from './item-presentation.js';
 import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
+import { bindRoundBanner, penaltyOutcomes } from './cinematic.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/player-preferences.js';
-import { gamePreferences, setGamePreference } from './preferences.js';
+import { cinematicPreferences, gamePreferences, setGamePreference } from './preferences.js';
 import {
   LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
   resolve, advanceRound, startNextDeal, matchView,
@@ -32,7 +33,30 @@ let applyingLocalPreset=false;
 const localRules=setupHouseControls($('local-house'),null,()=>{
   if (!applyingLocalPreset) $('local-preset').value='custom';
 },{itemsAvailable:true,timed:()=>Number($('local-time').value)>0});
-const audio = sixNimmtAudio(() => $('sound').checked);
+let visual = cinematicPreferences();
+const audio = sixNimmtAudio(() => $('sound').checked, () => visual);
+const quality = () => visual.quality;
+const graphics = $('graphics-quality');
+graphics.value = quality();
+document.documentElement.dataset.quality = quality();
+graphics.addEventListener('change',() => {
+  setGamePreference('quality',graphics.value);
+  visual=cinematicPreferences();
+  document.documentElement.dataset.quality=quality();
+},listener);
+for (const field of ['ui','card','fx']) {
+  const key=field+'Volume';
+  const input=$(key);
+  input.value=visual[field];
+  input.addEventListener('input',() => {
+    setGamePreference(key,Number(input.value));
+    visual=cinematicPreferences();
+  },listener);
+}
+$('sound').addEventListener('change',() => {
+  if ($('sound').checked) audio.unlock();
+  else audio.silence();
+},listener);
 const params = new URLSearchParams(location.search);
 const code = params.get('code')?.toUpperCase();
 const local = !params.has('code');
@@ -67,8 +91,12 @@ reactionToggle.onclick = () => {
 };
 bindPreference('predict','prediction',() => { if (latest && !rendering) drawGuide(latest,cursor); },gamePrefs);
 const liveAudio = { play: kind => { if (!dialog.open) audio.play(kind); } };
-const presenter = createPresenter({ scores: $('scores'), board: $('board'), reveal: $('reveal'), layer: document.body, audio: liveAudio, speed });
-const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed });
+const roundBanner = bindRoundBanner($('round-banner'),$('board'),$('action'),liveAudio);
+const presenter = createPresenter({
+  scores:$('scores'),board:$('board'),reveal:$('reveal'),layer:document.body,audio:liveAudio,speed,quality,
+  onOutcome(event,results) { for (const result of results) itemPresentation.outcome(event.seat,result,event.row); },
+});
+const replayPresenter = createPresenter({ scores: $('replay-scores'), board: $('replay-board'), reveal: $('replay-cards'), layer: dialog, audio, speed, quality });
 $('local-rounds').innerHTML = roundOptions.map(value=>`<option value="${value}">${value}라운드</option>`).join('');
 $('local-time').innerHTML = clockOptions.map(value => `<option value="${value}">${value ? value+'초' : '시간제한 없음'}</option>`).join('');
 
@@ -97,9 +125,10 @@ let refresh;
 let channelStop;
 let backend;
 let revision = -1;
+let scene, clockCue;
 const itemPresentation = bindItemPresentation({
   game:$('game'), board:$('board'), scores:$('scores'), feed:$('item-announcements'),
-  history:$('item-history'), audio:liveAudio, quality:()=>gamePreferences().quality ?? 'high',
+  history:$('item-history'), audio:liveAudio, quality,
 });
 const items=bindItemPanel(async request=>{
   if (!latest?.own || inputLocked()) throw new Error('제한시간이 종료되었습니다.');
@@ -113,7 +142,12 @@ const items=bindItemPanel(async request=>{
     selected=null;
     await refresh();
   }
-},() => inputLocked() || running || Boolean(rendering && !canPickThroughMotion()));
+},() => {
+  if (inputLocked()) return '선택 제한시간이 종료됐습니다.';
+  if (running) return '카드 입력을 처리하고 있습니다.';
+  return rendering && !canPickThroughMotion() ? '카드 배치가 끝나면 사용할 수 있습니다.' : '';
+});
+$('game').addEventListener('click',items.aim,listener);
 const delta=points=>points>0 ? '+'+points : String(points);
 
 document.addEventListener('pointerdown', () => audio.unlock(),listener);
@@ -152,6 +186,7 @@ function setupFields() {
 }
 
 function resetDisplay() {
+  stopCosmetics();
   offlineMatch = undefined;
   rendering?.abort();
   rendering = undefined;
@@ -160,6 +195,8 @@ function resetDisplay() {
   displayed = null;
   cursor = 0;
   itemPresentation.reset();
+  roundBanner.clear();
+  scene = clockCue = undefined;
   items.render(null);
   disclosedRound = 0;
   clearTimeout(localTimer);
@@ -187,6 +224,7 @@ function startOffline() {
   $('setup').hidden = true;
   $('game').hidden = false;
   $('reset').hidden = false;
+  window.scrollTo({top:0,behavior:'instant'});
   syncOffline();
 }
 
@@ -245,6 +283,44 @@ function drawGuide(view, count) {
   guide.innerHTML = order + rank + forecast;
 }
 
+function paintScene(view) {
+  const deal=dealNumber(view.round);
+  const stage=view.phase==='end' ? 'win' : view.phase==='round-end' ? 'round'
+    : !view.handoff && view.phase==='pick' && turnNumber(view.round)===1 ? 'deal' : '';
+  if (!stage || scene===stage+deal) return;
+  scene=stage+deal;
+  const text=stage==='win'?'황소남작 시상식':stage==='round'?deal+'라운드 정산':deal+'라운드 · 카드 분배';
+  roundBanner.show(text,stage);
+  const winner=$('action').querySelector('.place-1');
+  if (stage==='win' && winner) effect(winner,{penalty:0},true,{signal:vfxScope.signal,quality:quality(),intensity:'extreme',target:winner});
+}
+
+let vfxScope = new AbortController();
+function stopCosmetics() {
+  roundBanner.clear();
+  itemPresentation.stop();
+  audio.silence();
+  vfxScope.abort();
+  vfxScope=new AbortController();
+}
+
+function renderItems(view) {
+  const granted=items.render(view);
+  if (granted && !document.hidden) {
+    liveAudio.play('grant');
+    if (quality()!=='low' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const motion=$('item-inventory').animate?.([
+        {filter:'brightness(1.65)',transform:'translateY(2px)'},
+        {filter:'none',transform:'none'},
+      ],{duration:500,easing:'ease-out'});
+      const stop=()=>motion?.cancel();
+      const active=vfxScope.signal;
+      active.addEventListener('abort',stop,{once:true});
+      motion?.finished.catch(()=>{}).finally(()=>active.removeEventListener('abort',stop));
+    }
+  }
+}
+
 function paint(view) {
   liveControlKey=undefined;
   $('game').classList.remove('motion-input');
@@ -255,7 +331,7 @@ function paint(view) {
   paintMask();
   drawGuide(view,cursor);
   updateStatus(view);
-  items.render(view);
+  renderItems(view);
   itemPresentation.decorate(view);
   const dealPoints = new Map();
   const record = (card,round) => {
@@ -272,12 +348,14 @@ function paint(view) {
   $('penalty-panel').toggleAttribute('data-has-history',Boolean(penalties.length));
   $('penalty-log').innerHTML = penalties.map(entry => `<li><strong>라운드 ${dealNumber(entry.round)} · 턴 ${turnNumber(entry.round)} · ${escapeHtml(view.players[entry.seat].name)}</strong>
     <div>${record(entry.card,entry.round)} → ${entry.row + 1}번 줄 · ${delta(entry.penalty)}점 (누적 ${entry.total}점)</div>
+    ${entry.modifiers ? `<div>기본 ${entry.base}점${penaltyOutcomes(entry).map(result=>' · '+result.text).join('')}</div>` : ''}
     <div class="muted">${entry.cause === 'forced' ? '강제 줄 선택' : entry.cause === 'sixth' ? '여섯 번째 카드 배치' : entry.cause==='overflow' ? '줄 용량 초과' : '이전 기록'} · 가져간 카드 ${entry.taken?.map(card=>record(card,entry.round)).join(' ') ?? '기록 없음'}</div></li>`).join('');
   const completed = Math.floor(cursor/(view.players.length * ROUND_COUNT));
   $('round-log').hidden = !completed;
   $('round-tables').innerHTML = Array.from({length:completed},(_,index)=>scoreTable(view,index+1)).join('');
   $('replay').disabled = !latestReplay(view,cursor);
   paintActions(view);
+  paintScene(view);
   startLocalClock(view);
   paintClock();
 }
@@ -350,6 +428,13 @@ function paintClock() {
     $('countdown').classList.toggle('urgent', now >= clock.opensAt && left <= 5000);
     const stolen = latest.phase==='pick' && latest.effects?.some(effect=>effect.key==='steal' && effect.target===latest.own?.seat);
     $('countdown').toggleAttribute('data-time-stolen',stolen);
+    if (latest.phase!=='round-end' && !latest.own?.pick && now>=clock.opensAt && seconds>0 && seconds<=3) {
+      const key=phaseKey(latest)+':'+seconds;
+      if (clockCue!==key) {
+        clockCue=key;
+        liveAudio.play('clock');
+      }
+    }
   }
   items.tick();
   const pick = $('confirm-pick');
@@ -482,6 +567,10 @@ async function accept(view) {
     latest = displayed = view;
     cursor = view.events.length;
     if (view.reveal.length) disclosedRound = view.round;
+    if (!local && view.events.length) {
+      const stage=view.phase==='end'?'win':view.phase==='round-end'?'round':'deal';
+      scene=stage+dealNumber(view.round);
+    }
     paint(view);
     itemPresentation.update(view,{initial:!local});
     return;
@@ -494,7 +583,7 @@ async function accept(view) {
   }
   if (rendering) {
     showTurnDuringMotion();
-    items.render(view);
+    renderItems(view);
     return;
   }
   if (document.hidden) {
@@ -542,14 +631,8 @@ async function accept(view) {
     if (!canPickThroughMotion()) drawGuide(displayed,cursor);
   }
   rendering = undefined;
-  const ended = displayed.phase !== 'end' && latest.phase === 'end';
   displayed = latest;
   paint(latest);
-  if (ended) {
-    audio.play('win');
-    const winners = $('action').querySelector('.place-1');
-    if (winners) effect(winners,{penalty:0},true,{signal});
-  }
 }
 
 function settle() {
@@ -575,7 +658,9 @@ $('replay').onclick = async () => {
   await replayPresenter.disclose(frame,frame.start,signal);
   for (let index = frame.start; index < frame.events.length && !signal.aborted; index++) {
     const event = frame.events[index];
-    $('replay-status').textContent = `${frame.players[event.seat].name} · ${event.card}번 → ${event.row + 1}줄${event.penalty ? ` · +${event.penalty}점` : ''}`;
+    $('replay-status').textContent = `${frame.players[event.seat].name} · ${event.card}번 → ${event.row + 1}줄${event.penalty ? ` · ${delta(event.penalty)}점` : ''}`;
+    const outcome=penaltyOutcomes(event).map(result=>result.text).join(' · ');
+    if (outcome) $('replay-status').textContent+=' · '+outcome;
     await replayPresenter.place(frame,event,index,signal);
     frame = { ...frame, rows:event.rows, scores:event.scores };
   }
@@ -637,6 +722,7 @@ async function perform(event) {
     return;
   }
   if (action === 'select') {
+    liveAudio.play('select');
     selected = Number(control.dataset.card);
     for (const card of $('action').querySelectorAll('[data-card]')) {
       const active = control === card;
@@ -661,7 +747,7 @@ async function perform(event) {
   if (local) {
     selected = null;
     handed = false;
-    if (action === 'pick') submitCard(offlineMatch, player, round, card);
+    if (action === 'pick') { submitCard(offlineMatch,player,round,card); liveAudio.play('submit'); }
     if (action === 'take') submitRow(offlineMatch, player, round, seq, row);
     if (offlineMatch.phase === 'reveal') resolve(offlineMatch);
     if (action === 'next') advanceRound(offlineMatch);
@@ -675,6 +761,7 @@ async function perform(event) {
   try {
     const result = await backend.command(action, code, { matchId: latest.id, round, seq, row: Number.isFinite(row) ? row : null, card });
     if (result.rejected) errorText(result.rejected);
+    else if (action==='pick') liveAudio.play('submit');
     selected = null;
   } catch (error) {
     errorText(error.message);
@@ -777,13 +864,6 @@ $('close-room').onclick=async()=>{
   }
 };
 
-document.addEventListener('visibilitychange',() => {
-  if (document.hidden) {
-    itemPresentation.stop();
-    replay?.abort();
-    if (rendering) settle();
-  }
-},listener);
 const clockTicker = setInterval(paintClock,200);
 signal.addEventListener('abort', () => {
   clearInterval(clockTicker);
@@ -792,7 +872,7 @@ signal.addEventListener('abort', () => {
   rendering?.abort();
   replay?.abort();
   channelStop?.();
-  itemPresentation.stop();
+  stopCosmetics();
   audio.dispose();
 },{ once:true });
 
@@ -803,8 +883,11 @@ if (local) {
   await connectRoom();
 }
 document.addEventListener('visibilitychange',() => {
-  if (document.hidden && rendering) settle();
-  else if (roomSettings?.replaceMissing) pulse();
+  if (document.hidden) {
+    stopCosmetics();
+    if (dialog.open) dialog.close();
+    if (rendering) settle();
+  } else if (roomSettings?.replaceMissing) pulse();
   else schedulePulse();
 },listener);
 window.addEventListener('online',() => {
@@ -812,6 +895,7 @@ window.addEventListener('online',() => {
   else schedulePulse();
 },listener);
 bindLayout($('layout-mode'), () => {
+  stopCosmetics();
   if (rendering) settle();
   if (dialog.open) dialog.close();
 },signal);

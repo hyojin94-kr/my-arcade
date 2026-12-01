@@ -2,7 +2,7 @@ import { ITEMS } from './items.js';
 
 const pendingEffects = new Set(['blackout','steal','seal']);
 const lifetime = 1550;
-const visibleLimit = 3;
+const visibleLimit = () => document.documentElement.dataset.layout==='desktop'?3:2;
 const seenKey = 'my-arcade-6nimmt-seen-items';
 
 export function itemEventText(event, players) {
@@ -88,7 +88,7 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
         thread.style.width = Math.hypot(dx,dy)+'px';
         thread.style.rotate = Math.atan2(dy,dx)+'rad';
         node.append(thread);
-        if (key === 'swap') for (const direction of ['out','back']) {
+        if (key === 'swap' || key === 'change') for (const direction of ['out','back']) {
           const card = document.createElement('i');
           card.className = 'item-cross '+direction;
           node.append(card);
@@ -118,16 +118,18 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
     const actor = plaque(event.seat);
     const target = event.key==='blackout' ? board : event.key==='change' && event.seat===current.own?.seat
       ? document.getElementById('item-inventory')
-      : Number.isInteger(event.row) ? row(event.row) : plaque(event.target);
+      : event.key==='steal' && event.target===current.own?.seat && !document.getElementById('countdown').hidden
+        ? document.getElementById('countdown') : Number.isInteger(event.row) ? row(event.row) : plaque(event.target);
     const banner = document.createElement('p');
     banner.className = 'item-banner';
     banner.dataset.item = event.key;
-    banner.textContent = event.text ?? text;
+    if (event.cue) banner.dataset.cue=event.cue;
+    banner.textContent = event.text ? current.players[event.seat].name+' · '+event.text : text;
     feed.append(banner);
-    audio.play('item-'+event.key);
+    audio.play(event.cue ?? 'item-'+event.key);
     effects.add({
-      banner, node:flash(event.key,actor,target), expires:now+lifetime,
-      unmark:[mark(actor,'itemCast'),mark(target,'itemTarget')],
+      banner, node:flash(event.key,event.cue && event.key==='trap' ? target : actor,target), expires:now+lifetime,
+      unmark:[mark(actor,'itemCast'),mark(target,'itemTarget'),target!==plaque(event.target)?mark(plaque(event.target),'itemTarget'):null],
     });
   }
 
@@ -136,7 +138,7 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
     if (document.hidden) { stop(); return; }
     const now = performance.now();
     for (const entry of effects) if (entry.expires<=now) cleanup(entry);
-    while (queue.length && effects.size<visibleLimit) show(queue.shift(),now);
+    while (queue.length && effects.size<visibleLimit()) show(queue.shift(),now);
     if (effects.size) timer = setTimeout(run,Math.max(0,Math.min(...[...effects].map(entry=>entry.expires))-now));
   }
 
@@ -172,7 +174,7 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
       history.parentElement.hidden = !recent.length;
     }
     if (!document.hidden && events.length > count) {
-      queue.push(...events.slice(count));
+      queue.push(...events.slice(count).filter(event=>event.turn>=view.round-1));
       run();
     }
     count = Math.max(count,events.length);
@@ -181,9 +183,9 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
 
   return {
     update, decorate, stop,
-    outcome(key,seat,text,row) {
+    outcome(seat,{key,text,cue},row) {
       if (document.hidden) return;
-      queue.push({key,seat,text,row});
+      queue.push({key,seat,text,row,cue});
       run();
     },
     reset() {

@@ -59,6 +59,7 @@
       <div class="play-grid">
         <div id="scores" class="scores"></div>
         <div id="board" class="board"></div>
+        <div id="round-banner" role="status" hidden></div>
         <div id="item-announcements" role="status" aria-live="polite" aria-relevant="additions"></div>
         <div class="play-console">
           <div class="play-content">
@@ -117,7 +118,16 @@
         <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
       </label>
       <p id="fixed-speed" class="muted" hidden></p>
+      <label class="field">그래픽 품질
+        <select id="graphics-quality"><option value="low">LOW</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select>
+      </label>
       <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
+      <details class="panel">
+        <summary>효과음 음량</summary>
+        <label class="field">조작 <input id="uiVolume" type="range" min="0" max="100" step="5"></label>
+        <label class="field">카드 <input id="cardVolume" type="range" min="0" max="100" step="5"></label>
+        <label class="field">특수 효과 <input id="fxVolume" type="range" min="0" max="100" step="5"></label>
+      </details>
       <label class="sound"><input id="predict" type="checkbox" checked> 배치 예상</label>
       <label class="sound"><input id="show-reactions" type="checkbox" checked> 감정표현 표시</label>
       <button class="button secondary" id="replay" type="button" disabled>마지막 턴 다시보기</button>

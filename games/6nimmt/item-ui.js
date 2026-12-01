@@ -3,7 +3,7 @@ import { bull } from './table.js';
 
 const byID = id => document.getElementById(id);
 
-export function bindItemPanel(send, locked) {
+export function bindItemPanel(send, blocked) {
   const controls = byID('item-controls');
   const inventory = byID('item-inventory');
   const form = byID('item-form');
@@ -23,7 +23,8 @@ export function bindItemPanel(send, locked) {
     if (own.itemsUsed >= 3 || own.itemUsedThisTurn) return '이번 라운드 또는 턴의 사용 한도에 도달했습니다.';
     if (view.substitutes?.[own.seat]) return 'NPC 대체 중에는 사용할 수 없습니다.';
     if (view.effects?.some(effect => effect.key === 'seal' && effect.target === own.seat)) return '이번 턴에는 아이템이 봉인됐습니다.';
-    if (locked()) return '선택 제한시간이 종료됐습니다.';
+    const blockedReason = blocked();
+    if (blockedReason) return blockedReason;
     if (['blackout','steal','seal'].includes(key) && view.round % 10 === 0) return '이번 라운드에는 다음 턴이 없습니다.';
     if (key === 'change' && own.pick == null) return '먼저 카드를 확정하세요.';
     if (key !== 'change' && own.pick != null) return '카드를 확정하기 전에 사용할 수 있습니다.';
@@ -38,6 +39,7 @@ export function bindItemPanel(send, locked) {
     const item = ITEMS[key];
     for (const button of choiceButtons()) button.setAttribute('aria-pressed', String(button.dataset.key === key));
     for (const {name,label} of fields) label.hidden = !item?.target?.includes(name);
+    byID('game').dataset.itemAim = key && !reason(key) ? item?.target ?? '' : '';
     property('title').textContent = item ? item.icon+' '+item.name : '';
     property('description').textContent = item?.description ?? '';
     showMessage(key ? reason(key,true) : '');
@@ -49,8 +51,10 @@ export function bindItemPanel(send, locked) {
     if (controls.hidden) return;
     for (const button of choiceButtons()) {
       const failure = reason(button.dataset.key);
-      button.setAttribute('aria-disabled',String(Boolean(failure)));
-      button.title = failure || ITEMS[button.dataset.key].description;
+      const disabled = String(Boolean(failure));
+      const description = failure || ITEMS[button.dataset.key].description;
+      if (button.getAttribute('aria-disabled')!==disabled) button.setAttribute('aria-disabled',disabled);
+      if (button.title!==description) button.title=description;
     }
     if (selection) {
       const failure = reason(selection,true);
@@ -158,5 +162,18 @@ export function bindItemPanel(send, locked) {
     }
   };
 
-  return { render, tick };
+  function aim(event) {
+    if (!selection || pending || reason(selection) || event.target.closest('button,input,select')) return;
+    const seat = event.target.closest('.score[data-seat]');
+    const row = event.target.closest('.row[data-row-index]');
+    const field = seat ? property('seat') : row ? property('row') : null;
+    if (!field || field.closest('label').hidden) return;
+    const picked = seat?.dataset.seat ?? row.dataset.rowIndex;
+    if (![...field.options].some(option=>option.value===picked)) return;
+    field.value=picked;
+    showMessage(reason(selection,true));
+    tick();
+  }
+
+  return { render, tick, aim };
 }
