@@ -626,8 +626,8 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
 [data-layout="landscape"] .play-content:has(#reveal:not([hidden])) #action:has(.take-wait) { display: none; }
 
 .row-label small { display: block; font-size: .72em; color: var(--muted); }
-.row.row-risk { border-color: #874152; }
-.row.row-risk .row-label small { color: #ffc1aa; }
+.row.row-risk { border-color: #9e793f; }
+.row.row-risk .row-label small { color: #f3cd8d; }
 .player-guide { display: flex; gap: .3rem .8rem; flex-wrap: wrap; padding: .42rem .66rem; border-inline-start: 2px solid var(--gold); background: var(--panel); color: var(--text); font-size: .82rem; }
 .player-guide strong { color: var(--gold); }
 .prediction-slot { outline: 1px dashed var(--gold); outline-offset: 1px; }

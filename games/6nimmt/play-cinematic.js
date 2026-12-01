@@ -1,6 +1,6 @@
 import { applyItem } from './items.js';
 import { bindItemPanel } from './item-controls.js';
-import { bindItemPresentation } from './item-presentation.js';
+import { bindItemPresentation } from './item-presentation.js?v=2.1.1';
 import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
 import { bindRoundBanner, penaltyOutcomes } from './cinematic.js';
@@ -607,6 +607,11 @@ async function accept(view) {
       $('round').textContent = turnLabel(stage);
       $('countdown').hidden = true;
       paintActions(stage);
+    }
+    if (round !== disclosedRound && (gameMode() ?? (roomSettings?.selectionSeconds ? 'timer' : 'normal'))==='normal') {
+      const announced = itemPresentation.waitForCasts(round,signal);
+      if (announced) await announced;
+      if (signal.aborted) return;
     }
     presenter.draw(stage,cursor);
     itemPresentation.decorate(latest);

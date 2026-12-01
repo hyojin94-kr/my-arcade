@@ -1,7 +1,8 @@
 import { ITEMS } from './items.js';
 
 const pendingEffects = new Set(['blackout','steal','seal']);
-const lifetime = 1550;
+const noticeTime = 1800;
+const lifetime = 2450;
 const visibleLimit = () => document.documentElement.dataset.layout==='desktop'?3:2;
 const seenKey = 'my-arcade-6nimmt-seen-items';
 
@@ -20,6 +21,7 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
   game.append(effectsLayer);
   const queue = [];
   const effects = new Set();
+  const waiting = new Set();
   let match, count = 0, timer, current;
   const plaque = seat => scores.querySelector('[data-seat="'+seat+'"]');
   const row = index => board.querySelector('[data-row-index="'+index+'"]');
@@ -47,11 +49,12 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
       }
     }
     for (const lane of board.querySelectorAll('[data-row-index]')) {
-      lane.toggleAttribute('data-item-trap',view.effects?.some(effect=>effect.key==='trap' && effect.row===Number(lane.dataset.rowIndex)));
+      lane.toggleAttribute('data-item-trap',(view.effects ?? []).some(effect=>effect.key==='trap' && effect.row===Number(lane.dataset.rowIndex)));
     }
     const inventory = document.getElementById('item-controls');
     const sealed = view.effects?.some(effect=>effect.key==='seal' && effect.target===view.own?.seat);
-    inventory.toggleAttribute('data-sealed',sealed);
+    inventory.toggleAttribute('data-sealed',Boolean(sealed));
+    for (const entry of effects) highlight(entry);
   }
 
   function mark(node, kind) {
@@ -112,24 +115,71 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
     effects.delete(entry);
   }
 
-  function show(event, now) {
-    const text = itemEventText(event,current.players);
-    if (!text && !event.text) return;
-    const actor = plaque(event.seat);
-    const target = event.key==='blackout' ? board : event.key==='change' && event.seat===current.own?.seat
+  function targets(event) {
+    const player = plaque(event.target);
+    const focus = event.key==='blackout' ? board : event.key==='change' && event.seat===current.own?.seat
       ? document.getElementById('item-inventory')
       : event.key==='steal' && event.target===current.own?.seat && !document.getElementById('countdown').hidden
-        ? document.getElementById('countdown') : Number.isInteger(event.row) ? row(event.row) : plaque(event.target);
+        ? document.getElementById('countdown') : Number.isInteger(event.row) ? row(event.row) : player;
+    return {player,focus};
+  }
+
+  function highlight(entry) {
+    const {player,focus} = targets(entry.event);
+    const actor = plaque(entry.event.seat);
+    if (actor===entry.actor && focus===entry.focus && player===entry.player) return;
+    entry.unmark.forEach(remove=>remove?.());
+    if (actor) actor.append(entry.logo);
+    else entry.logo.remove();
+    entry.unmark=[()=>entry.logo.remove(),mark(actor,'itemCast'),mark(focus,'itemTarget'),player!==focus?mark(player,'itemTarget'):null];
+    Object.assign(entry,{actor,focus,player});
+  }
+
+  function show(event, now) {
+    const user = current.players[event.seat]?.name;
+    const item = ITEMS[event.key];
+    if (!user || !item) return;
+    const {focus} = targets(event);
+    const name = current.players[event.target]?.name;
+    const recipient = name ? name+'에게 ' : Number.isInteger(event.row) ? (event.row+1)+'줄에 ' : '';
     const banner = document.createElement('p');
     banner.className = 'item-banner';
     banner.dataset.item = event.key;
     if (event.cue) banner.dataset.cue=event.cue;
-    banner.textContent = event.text ? current.players[event.seat].name+' · '+event.text : text;
+    const logo = document.createElement('span');
+    logo.className = 'item-cast-logo';
+    logo.textContent = item.icon;
+    logo.setAttribute('aria-hidden','true');
+    const icon = logo.cloneNode(true);
+    icon.className = 'item-banner-icon';
+    const suffix = pendingEffects.has(event.key)?' · 다음 턴 적용':'';
+    banner.append(icon,event.text ? user+' · '+event.text : user+'이(가) '+recipient+item.name+' 사용!'+suffix);
     feed.append(banner);
     audio.play(event.cue ?? 'item-'+event.key);
-    effects.add({
-      banner, node:flash(event.key,event.cue && event.key==='trap' ? target : actor,target), expires:now+lifetime,
-      unmark:[mark(actor,'itemCast'),mark(target,'itemTarget'),target!==plaque(event.target)?mark(plaque(event.target),'itemTarget'):null],
+    const actor = plaque(event.seat);
+    const entry = {
+      event, banner, logo, node:flash(event.key,event.cue && event.key==='trap' ? focus : actor,focus),
+      noticeEnds:now+noticeTime, expires:now+lifetime, unmark:[],
+    };
+    highlight(entry);
+    effects.add(entry);
+  }
+
+  const checkWaiting = () => { for (const check of waiting) check(); };
+
+  function waitForCasts(round, signal) {
+    const pending = event => !event.cue && event.turn<=round;
+    const hasCasts = () => queue.some(pending) || [...effects].some(entry=>entry.banner.isConnected && pending(entry.event));
+    if (signal.aborted || !hasCasts()) return;
+    return new Promise(resolve => {
+      function check() {
+        if (!signal.aborted && hasCasts()) return;
+        waiting.delete(check);
+        signal.removeEventListener('abort',check);
+        resolve();
+      }
+      waiting.add(check);
+      signal.addEventListener('abort',check,{once:true});
     });
   }
 
@@ -137,15 +187,20 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
     clearTimeout(timer);
     if (document.hidden) { stop(); return; }
     const now = performance.now();
-    for (const entry of effects) if (entry.expires<=now) cleanup(entry);
-    while (queue.length && effects.size<visibleLimit()) show(queue.shift(),now);
-    if (effects.size) timer = setTimeout(run,Math.max(0,Math.min(...[...effects].map(entry=>entry.expires))-now));
+    for (const entry of effects) {
+      if (entry.expires<=now) cleanup(entry);
+      else if (entry.noticeEnds<=now) entry.banner.remove();
+    }
+    while (queue.length && feed.children.length<visibleLimit()) show(queue.shift(),now);
+    checkWaiting();
+    if (effects.size) timer = setTimeout(run,Math.max(0,Math.min(...[...effects].map(entry=>entry.banner.isConnected?entry.noticeEnds:entry.expires))-now));
   }
 
   function stop() {
     clearTimeout(timer);
     queue.length = 0;
     for (const entry of effects) cleanup(entry);
+    checkWaiting();
   }
 
   function update(view, { initial = false } = {}) {
@@ -182,7 +237,7 @@ export function bindItemPresentation({game, board, scores, feed, history, audio,
   }
 
   return {
-    update, decorate, stop,
+    update, decorate, stop, waitForCasts,
     outcome(seat,{key,text,cue},row) {
       if (document.hidden) return;
       queue.push({key,seat,text,row,cue});
