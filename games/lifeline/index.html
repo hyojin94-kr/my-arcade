@@ -88,7 +88,10 @@
             <span>드로우 <strong id="draw-count">0</strong></span>
           </div>
         </div>
-        <p id="last-event" class="ll-last"></p>
+        <div class="ll-table-status">
+          <p id="last-event" class="ll-last"></p>
+          <p id="messages" class="ll-last" aria-live="polite" hidden></p>
+        </div>
       </div>
       <section class="ll-panel ll-hand-panel" aria-labelledby="hand-title">
         <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div>
@@ -106,7 +109,6 @@
         </div>
         <p id="connection-status" class="ll-last" aria-live="polite"></p>
         <p id="reactions" class="ll-last" aria-live="polite" hidden></p>
-        <p id="messages" class="ll-last" aria-live="polite"></p>
       </section>
     </div>
     <div class="ll-details">

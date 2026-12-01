@@ -45,7 +45,7 @@ export function pileHistory({lanes,panel,events,view,signal}) {
   }
 
   function open(index,keep) {
-    if (!view() || dragging || pinned && !keep) return;
+    if (!view() || dragging || !keep && (pinned || !events(index).length)) return;
     close();
     active = index;
     pinned = keep;

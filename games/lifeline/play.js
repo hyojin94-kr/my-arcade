@@ -79,7 +79,6 @@ const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:moti
 function stopEffects() {
   effects.clear();
   historyPanel.close();
-  signalsView.clear();
   drag.reset();
   origins.clear();
   if (!view) return;
@@ -93,6 +92,7 @@ signal.addEventListener('abort', () => {
   clearInterval(heartbeat);
   unwatch?.();
   reactions?.close();
+  signalsView.clear();
   stopEffects();
   intent?.close();
   audio.dispose();
@@ -111,11 +111,15 @@ for (const key of ['motion','volume','assist','hints','contrast']) {
     settings[key] = field.type==='checkbox' ? field.checked : field.type==='range' ? Number(field.value) : field.value;
     document.documentElement.toggleAttribute('data-link-contrast',settings.contrast);
     persistPrefs();
-    if (key==='motion' && !motion()) stopEffects();
+    if (key==='motion') {
+      document.documentElement.dataset.lifelineMotion = settings.motion;
+      if (!motion()) stopEffects();
+    }
     if (view && !view.result) render();
   });
 }
 document.documentElement.toggleAttribute('data-link-contrast',settings.contrast);
+document.documentElement.dataset.lifelineMotion = settings.motion;
 $('online-preview').hidden = !localGameTesting;
 
 let scene = 'home';
@@ -123,6 +127,7 @@ const setScene = target => {
   if (scene===target) return;
   scene = target;
   historyPanel.close();
+  if (target!=='arena') signalsView.clear();
   for (const id of ['home','tutorial','arena','result']) $(id).hidden = id!==target;
   window.scrollTo({top:0,behavior:'instant'});
 };

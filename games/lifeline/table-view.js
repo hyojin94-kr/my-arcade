@@ -34,7 +34,7 @@ export function createTable($) {
       `<div class="ll-pile-slot" data-slot="${index}"><button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${index && lanes[index-1].id!==id ? 'data-group-start' : ''}>
         <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
         <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>
-        <button class="ll-pile-history" type="button" aria-label="${label} 기록" aria-controls="pile-history" aria-expanded="false" data-label="${label}"><span aria-hidden="true">≡</span></button><span class="ll-pile-signal" hidden></span></div>`).join('');
+        <button class="ll-pile-history" type="button" aria-label="${label} 기록" aria-controls="pile-history" aria-expanded="false" data-label="${label}"><span aria-hidden="true">≡</span></button><span class="ll-pile-signal" role="img" hidden></span></div>`).join('');
     laneNodes = [...$('lanes').querySelectorAll('.ll-lane')];
     return true;
   }
@@ -100,7 +100,7 @@ export function createTable($) {
         const node = document.createElement('div');
         node.className = 'll-seat';
         node.dataset.seat = index;
-        node.innerHTML = '<span class="ll-player-dot" aria-hidden="true"></span><span class="ll-seat-text"><b></b><small></small></span><span class="ll-seat-signal" hidden>◇</span>';
+        node.innerHTML = '<span class="ll-player-dot" aria-hidden="true"></span><span class="ll-seat-text"><b></b><small></small></span><span class="ll-seat-signal" role="img" hidden>◇</span>';
         seats.set(index,node);
       }
       const node = seats.get(index);
@@ -108,7 +108,6 @@ export function createTable($) {
       node.querySelector('b').textContent = player.name;
       const type = player.substitute ? 'NPC 대체 중' : player.level==='human' ? '플레이어' : 'NPC';
       node.querySelector('small').textContent = `${type} · ${player.count}장`;
-
     }
     for (const [position,indices] of Object.entries(groups)) {
       arrange($(position==='own' ? 'own-seat' : `seats-${position}`),indices.map(index => seats.get(index)));
