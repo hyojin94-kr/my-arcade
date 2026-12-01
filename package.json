@@ -7,9 +7,11 @@
     "test": "node --test tests/*.test.js",
     "test:core": "node --test tests/core.test.js tests/auth.test.js tests/preferences.test.js tests/reactions.test.js tests/usage.test.js tests/admin-password.test.js",
     "test:6nimmt": "node --test tests/game.test.js tests/items.test.js tests/live-play.test.js tests/strategy.test.js tests/variants.test.js",
+    "test:linkline": "node --test tests/linkline*.test.js",
     "test:mock": "node --test tests/mock.test.js",
     "test:browser": "python3 tests/browser.py",
     "test:sql": "node --test tests/supabase.pg.js",
+    "test:sql:linkline": "node tests/supabase.pg.js --linkline",
     "test:sql:draft": "node tests/supabase.pg.js --core-draft"
   },
   "devDependencies": {

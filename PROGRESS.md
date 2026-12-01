@@ -25,3 +25,9 @@ npm run dev -- --port 3000
 ## 최종 검증
 
 `d161e9a`를 기준으로 최신 `main`과의 병합, 정적 자산, SQL 자동 적용 경로를 다시 확인했다. 전환기 캐시에서 이전 JavaScript가 이동된 파일을 요청하며 화면이 열리지 않는 문제를 재현해 호환 URL과 새 진입점을 추가했다. [최종 검증과 롤백 절차](docs/arcade-core-release.md)
+
+## 연결선 DELUXE
+
+`feature/the-game-deluxe`는 Pages 기준 `2dda5d355cba0801abd6c6a9a0bba3a088846b1a`에서 시작했다. 독자 룰과 아트, 게임 화면·튜토리얼·저장 복구·NPC, 공용 Mock, 검토용 서버 SQL을 구현했다. [규칙·검증·재개 방법](docs/linkline.md)
+
+- 고정 시드 10,005판은 오류 0건이었다. 전체 JavaScript 48개, 기존 및 후보 SQL, Chromium 신작·젝스님트 회귀, 격리 환경의 두 게임 온라인 검증을 통과했다. 새 게임은 testing 상태이며 운영 반영 전에는 실제 Supabase 스테이징 검증이 필요하다.

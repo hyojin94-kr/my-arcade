@@ -1,3 +1,4 @@
+import { localGameTesting } from './local-game-testing.js';
 import { bindLayout } from './player-preferences.js';
 import { lobbyBackend, readMode, roomLink } from './lobby.js';
 import { cleanNickname } from './auth.js';
@@ -25,6 +26,12 @@ const params = new URLSearchParams(location.search);
 const mode = readMode(params);
 const codeFromUrl = params.get('code')?.toUpperCase() ?? '';
 const games = gamesFor(mode);
+const requestedGame = getGame(params.get('game'));
+
+if (requestedGame?.status==='testing'
+  && (mode==='mock' && requestedGame.loadMock || mode==='online' && localGameTesting && requestedGame.testingOnline)) {
+  games.push(requestedGame);
+}
 const gameFromUrl = games.find(game => game.id === params.get('game')) ?? games[0];
 
 let backend;

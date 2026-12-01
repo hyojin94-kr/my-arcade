@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { chooseNpcCardSeeded } from '../games/6nimmt/npc.js';
+import { newMatch, seeded, applyAction, legalMoves } from '../games/the-game/rules.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
 const [host, guest, outsider] = users;
 const withCoreDraft = process.argv.includes('--core-draft');
+const withLinkline = process.argv.includes('--linkline');
 
 test('PostgreSQL migrations enforce membership, card privacy and authoritative rounds', async t => {
   const db = new PGlite();
@@ -35,6 +37,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     if (withCoreDraft) {
       await db.exec(await readFile(new URL('../docs/sql/arcade-core-multi-game.draft.sql',import.meta.url),'utf8'));
     }
+    if (withLinkline) await db.exec(await readFile(new URL('../docs/sql/linkline.draft.sql',import.meta.url),'utf8'));
     for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
 
     const login = async id => {
@@ -374,7 +377,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     const otherGame=await json(
       "select public.arcade_admin_report((now() at time zone 'Asia/Seoul')::date,(now() at time zone 'Asia/Seoul')::date,'test-game') as result", [],
     );
-    assert.deepEqual(otherGame.games.map(game=>game.id),['6nimmt','test-game']);
+    assert.deepEqual(otherGame.games.map(game=>game.id),withLinkline ? ['6nimmt','test-game','the-game'] : ['6nimmt','test-game']);
     assert.deepEqual(otherGame.usage.map(game=>game.game),['test-game']);
     assert.equal(otherGame.usage[0].rpc,0);
     assert.equal(counted.rpc-baseline.rpc,5);
@@ -614,6 +617,83 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     assert.ok(privateItem.own.insight.cards.every(entry=>remoteItem.own.hand.includes(entry.card)));
     await login(outsider);
     await assert.rejects(command('item',itemRoom.code,request),/현재 게임/);
+    if (withLinkline) await t.test('Linkline uses the same rules and isolates private online state',async () => {
+      await db.exec('reset role');
+      const id='c4f6ce49-31bf-4ca0-a19a-3df3a5d21eae';
+      const players=[{id:host,name:'방장',level:'human'},{id:guest,name:'손님',level:'human'}];
+      const state = newMatch(id,players,{},seeded(3301),1000);
+      const ordered = [...state.deck,...[...state.hands].reverse().flat()];
+      let sql = await json('select arcade_private.link_deal($1,$2,$3,1000,$4::integer[]) as result',[id,JSON.stringify(players),'{"seconds":0}',ordered]);
+      assert.deepEqual(sql,state);
+      while (!state.result) {
+        const move = state.placed<3 && legalMoves(state.tops,state.charge,state.hands[state.seat])[0];
+        const action = { type:move ? 'place' : 'end', ...move, version:state.version };
+        const seat = state.seat;
+        applyAction(state,state.players[seat].id,action,1000+state.version);
+        sql = await json('select arcade_private.link_apply($1,$2,$3,$4,$5) as result',
+          [JSON.stringify(sql),seat,action.type,JSON.stringify(action),1000+action.version]);
+        assert.deepEqual(sql,state);
+      }
+      await login(host);
+      const first = await command('create',null,{game:'the-game',roomName:'연결선 테스트',listed:true});
+      const other = await command('create',null,{game:'the-game',roomName:'독립 방'});
+      assert.notEqual(first.code,other.code);
+      await login(guest);
+      await assert.rejects(command('join',first.code,{game:'6nimmt'}),/방이 없거나/);
+      await command('join',first.code,{game:'the-game'});
+      await assert.rejects(snapshot(other.code),{code:'42501'});
+      await command('ready',first.code,{ready:true});
+      await login(host);
+      await command('ready',first.code,{ready:true});
+      await command('start',first.code);
+      const initial = (await snapshot(first.code)).match;
+      assert.equal(initial.hand.length,5);
+      assert.ok(!('hands' in initial || 'deck' in initial || 'leases' in initial));
+      assert.deepEqual(initial.players.map(p=>p.count),[5,5]);
+      await login(guest);
+      const guestState = (await snapshot(first.code)).match;
+      assert.ok(guestState.hand.every(card => !initial.hand.includes(card)));
+      await assert.rejects(command('place',first.code,{matchId:initial.id,version:0,card:guestState.hand[0],lane:0}),/현재 차례/);
+      await assert.rejects(db.query('select state from public.arcade_matches'),{code:'42501'});
+      await assert.rejects(json('select public.arcade_snapshot_before_linkline($1,true) as result',[first.code]),{code:'42501'});
+      await login(host);
+      const payload={matchId:initial.id,version:0,card:initial.hand[0],lane:0};
+      await command('place',first.code,payload);
+      await assert.rejects(command('place',first.code,payload),{code:'PT409'});
+      await command('end',first.code,{matchId:initial.id,version:1});
+      await command('withdraw',first.code,{matchId:initial.id});
+      await login(guest);
+      assert.equal((await snapshot(first.code)).host,guest);
+      await login(host);
+      const departed=(await snapshot(first.code)).match;
+      assert.equal(departed.hand.length,0);
+      assert.equal(departed.players[0].substitute,true);
+      await command('pulse',first.code,{matchId:initial.id});
+      assert.equal((await snapshot(first.code)).match.hand.length,5);
+      await login(guest);
+      let active=(await snapshot(first.code)).match;
+      for (let n=0;n<160 && !active.result;n++) {
+        await login(active.seat===0 ? host : guest);
+        active=(await snapshot(first.code)).match;
+        const choice = active.placed<3 && legalMoves(active.tops,active.charge,active.hand)[0];
+        await command(choice ? 'place' : 'end',first.code,{
+          ...choice,matchId:active.id,version:active.version,
+        });
+        active=(await snapshot(first.code)).match;
+      }
+      assert.ok(active.result);
+      await login(guest);
+      const newRoom=await command('rematch',first.code);
+      assert.equal(newRoom.status,'waiting');
+      assert.equal(newRoom.matchId,null);
+      assert.ok(newRoom.members.every(member=>!member.ready));
+      const closed=await command('close',first.code,{confirmation:first.code});
+      assert.equal(closed.closed,true);
+      await assert.rejects(snapshot(first.code),{code:'PT410'});
+      assert.equal((await json("select public.arcade_list_rooms('the-game') as result",[])).length,0);
+      await login(host);
+      assert.equal((await snapshot(other.code)).game,'the-game');
+    });
     t.diagnostic('Verified 10 rounds and 60 placements, six human seats, room and presence RLS, rematch and expiry.');
   } finally {
     await db.close();
