@@ -90,6 +90,7 @@
           <button type="button" id="end-turn" class="button primary">턴 종료</button>
           <button type="button" id="hint" class="button secondary">힌트</button>
           <button type="button" id="open-signals" class="button secondary">협력 신호</button>
+          <button type="button" id="open-emojis" class="button secondary" hidden>감정표현</button>
         </div>
         <p id="connection-status" class="ll-last" aria-live="polite"></p>
         <p id="reactions" class="ll-last" aria-live="polite" hidden></p>
@@ -97,6 +98,7 @@
       </section>
     </div>
     <details class="ll-panel ll-history"><summary>진행 기록</summary><ol id="history"></ol></details>
+    <details class="ll-panel ll-history"><summary>적용 중인 규칙</summary><ul id="active-rules"></ul></details>
   </section>
   <section id="result" class="ll-panel ll-result stack" hidden>
     <p class="ll-kicker">LIFELINE 팀 결과</p>
@@ -137,7 +139,7 @@
 </dialog>
 <dialog id="signal-dialog" class="ll-panel" aria-labelledby="signal-title">
   <div class="ll-section-head"><h2 id="signal-title">협력 신호</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
-  <p class="muted">카드 숫자 없이 줄에 대한 요청을 전하세요.</p>
+  <p class="muted" id="signal-copy">카드 숫자 없이 줄에 대한 요청을 전하세요.</p>
   <div id="signal-options" class="stack"></div>
   <div id="emoji-actions" class="actions" aria-label="감정표현" hidden></div>
 </dialog>

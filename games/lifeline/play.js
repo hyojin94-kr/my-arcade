@@ -1,5 +1,7 @@
 import { localGameTesting } from '../../shared/local-game-testing.js';
-import { TOTAL, LANES, SIGNALS, LEVELS, CLOCKS, newMatch, applyAction, projection, placement, legalMoves, auditState } from './rules.js';
+import { SIGNALS, newMatch, applyAction, projection, placement, auditState, canEnd, hasCapacity, minimumToEnd, expireTurn } from './rules.js';
+import { cardCount,lanesFor,readRules } from './settings.js';
+import { mountRules,summarizeRules } from './rule-form.js';
 import { automatedAction, chooseMove } from './npc.js';
 import { tableAudio } from './audio.js';
 import { bindLayout, gamePreferenceKey, preferences, readStorage, setPreference, writeStorage } from '../../shared/player-preferences.js';
@@ -22,14 +24,17 @@ const matchKey = 'my-arcade:lifeline:match:v1';
 const recordsKey = 'my-arcade:lifeline:records:v1';
 const prefKey = gamePreferenceKey(game);
 const raw = readStorage(prefKey);
+let localRules;
+try { localRules = readRules(raw.rules,raw.total >= 1 && raw.total <= 5 ? raw.total : 1); }
+catch { localRules = readRules(); }
 const duration = { slow:690,normal:420,fast:210,instant:0 };
 const settings = {
   motion:Object.hasOwn(duration,raw.motion) ? raw.motion : 'normal',
   volume:Number.isFinite(raw.volume) ? Math.min(100,Math.max(0,raw.volume)) : 70,
   assist:raw.assist!==false,hints:raw.hints!==false,contrast:raw.contrast===true,
   total:Number.isInteger(raw.total) && raw.total>=1 && raw.total<=5 ? raw.total : 1,
-  humans:Number.isInteger(raw.humans) && raw.humans>=1 ? Math.min(raw.humans,raw.total||1) : 1,
-  seconds:CLOCKS.includes(raw.seconds) ? raw.seconds : 0,
+  humans:Number.isInteger(raw.humans) && raw.humans>=1 && Number.isInteger(raw.total) ? Math.min(raw.humans,Math.max(1,raw.total)) : 1,
+  rules:localRules,
   players:Array.isArray(raw.players) ? raw.players.slice(0,5) : [],
 };
 const audio = tableAudio(() => $('sound').checked,() => settings.volume/100);
@@ -38,10 +43,12 @@ const feedback = (message = '') => { $('feedback').textContent = message; };
 const count = (end) => Array.from({length:end},(_,i) => [i+1,i+1]);
 const persistPrefs = () => writeStorage(prefKey,settings);
 const now = () => Date.now();
-const kinds = {forward:'일반 배치',relay:'교차 · 충전 +1',return:'되돌리기 · 충전 −1'};
+const kinds = {forward:'일반 배치',relay:'교차 배치',return:'역방향 배치'};
+const lanes = () => lanesFor(view.settings);
+const laneLabels = {rise:'큰 숫자로',relay:'조건에 맞는 숫자로',fall:'작은 숫자로'};
 
 let state, view, room, backend, unwatch, refresh, connected = false;
-let selected, npcTimer, clockTimer, heartbeat, busy = false, cover = false, saved, seats;
+let selected, npcTimer, clockTimer, heartbeat, busy = false, cover = false, saved, seats, readLocalRules;
 const signalDialog = $('signal-dialog');
 let reactions, reactionMatch, serverOffset = 0, replayStep = 0;
 let replayEvents = [];
@@ -85,20 +92,17 @@ const setScene = target => {
 };
 const names = () => [...$('seat-fields').querySelectorAll('.ll-setup-seat')].map(row => ({
   name:row.querySelector('input').value.trim(),
-  level:row.querySelector('select')?.value ?? 'human',
+  level:row.dataset.level,
 }));
 function renderSetup(remember = settings.players) {
   $('total').innerHTML = selectOptions(count(5),settings.total);
   $('humans').innerHTML = selectOptions(count(settings.total),settings.humans);
-  $('clock').innerHTML = selectOptions(CLOCKS.map(seconds => [seconds,seconds ? seconds+'초' : '제한 없음']),settings.seconds);
   $('seat-fields').innerHTML = Array.from({length:settings.total},(_,i) => {
     const human = i<settings.humans;
     const label = human ? '플레이어 '+(i+1) : 'NPC '+(i+1-settings.humans);
     const prior = remember[i] && human===(remember[i].level==='human') ? remember[i] : undefined;
-    return `<div class="ll-setup-seat stack"><label class="field">${label}
-      <input required maxlength="16" value="${html(prior?.name || label)}"></label>
-      ${human ? '' : `<label class="field">난이도<select>${selectOptions(Object.entries(LEVELS),Object.hasOwn(LEVELS,prior?.level) ? prior.level : 'normal')}</select></label>`}
-      </div>`;
+    return `<div class="ll-setup-seat stack" data-level="${human ? 'human' : 'npc'}"><label class="field">${label}
+      <input required maxlength="16" value="${html(prior?.name || label)}"></label></div>`;
   }).join('');
   $('resume').hidden = !saved;
   const rows = readStorage(recordsKey).recent;
@@ -114,12 +118,12 @@ function store() {
   if (state && !state.result) writeStorage(matchKey,{state});
   if (state?.result) writeStorage(matchKey,{});
 }
-function startLocal(players) {
+function startLocal(players, rules = settings.rules) {
   seats = players;
   stopEffects();
   selected = null;
   feedback();
-  state = newMatch(crypto.randomUUID(),players,settings,Math.random,now());
+  state = newMatch(crypto.randomUUID(),players,rules,Math.random,now());
   cover = players.filter(player => player.level==='human').length>1;
   audio.play('shuffle');
   setScene('arena');
@@ -148,10 +152,10 @@ function recordResult(next) {
   const old = readStorage(recordsKey).recent;
   const rows = Array.isArray(old) ? old.filter(row => row && Number.isInteger(row.remaining) && Number.isInteger(row.turns)) : [];
   if (rows.some(row => row.id===next.id)) return;
-  writeStorage(recordsKey,{recent:[{id:next.id,remaining:TOTAL-next.history.length,turns:next.turn},...rows].slice(0,15)});
+  writeStorage(recordsKey,{recent:[{id:next.id,remaining:cardCount(next.settings)-next.history.length,turns:next.turn},...rows].slice(0,15)});
 }
-function label(event) {
-  return `${html(view.players[event.seat].name)} · ${event.previous} → ${event.card} · ${LANES[event.lane].label} · ${kinds[event.kind]}`;
+function label(event, table = lanes()) {
+  return `${html(view.players[event.seat].name)} · ${event.previous} → ${event.card} · ${table[event.lane].label} · ${kinds[event.kind]}`;
 }
 function paintResult() {
   recordResult(view);
@@ -160,9 +164,10 @@ function paintResult() {
   $('result-title').textContent = view.result==='cleared' ? '모든 연결 완성' : '연결이 끊겼습니다';
   const elapsed = Math.floor(Math.max(0,view.ended-view.started)/1000);
   const returns = view.history.filter(event => event.kind==='return').length;
-  const remaining = TOTAL-view.history.length;
+  const total = cardCount(view.settings);
+  const remaining = total-view.history.length;
   const grade = remaining===0 ? '완벽한 연결' : remaining<=6 ? '탄탄한 연결' : remaining<=18 ? '마지막 관문' : '새 전략';
-  $('result-detail').textContent = `${view.history.length}/${TOTAL}장 제출 · ${TOTAL-view.history.length}장 남음 · ${view.turn}턴 · ${Math.floor(elapsed/60)}분 ${elapsed%60}초 · 되돌리기 ${returns}회 · ${grade}`;
+  $('result-detail').textContent = `${view.history.length}/${total}장 제출 · ${remaining}장 남음 · ${view.turn}턴 · ${Math.floor(elapsed/60)}분 ${elapsed%60}초 · 되돌리기 ${returns}회 · ${grade}`;
   $('team-result').innerHTML = view.players.map((player,i) => `<span>${html(player.name)} · ${view.history.filter(event => event.seat===i).length}장</span>`).join('');
   const lastTurn = view.history.at(-1)?.turn;
   replayEvents = view.history.filter(event => event.turn===lastTurn);
@@ -174,7 +179,7 @@ function paintResult() {
 function renderReplay() {
   const tops = [...view.tops];
   for (const event of replayEvents.slice(replayStep).reverse()) tops[event.lane] = event.previous;
-  $('replay-tops').innerHTML = LANES.map((lane,i) => `<span>${lane.icon} ${lane.label} · ${tops[i]}</span>`).join('');
+  $('replay-tops').innerHTML = lanes().map((lane,i) => `<span>${lane.icon} ${lane.label} · ${tops[i]}</span>`).join('');
   $('replay-prev').disabled = replayStep===0;
   $('replay-next').disabled = replayStep===replayEvents.length;
 }
@@ -184,34 +189,44 @@ on($('replay-next'),'click',() => { replayStep++; renderReplay(); });
 function render() {
   const ownTurn = view.own===view.seat && !cover && !busy && !view.players[view.seat].substitute && view.players[view.seat].level==='human';
   const last = view.history.at(-1);
+  const rules = view.settings;
+  const table = lanes();
+  const playing = ownTurn && hasCapacity(view);
   const turnName = view.players[view.seat].name;
   $('turn-title').textContent = `${view.turn}턴 · ${turnName}`;
   $('metrics').innerHTML = `<span class="ll-stat">덱 <strong>${view.remaining}</strong></span>
-    <span class="ll-stat">충전 <strong>${view.charge}/3</strong></span>
-    <span class="ll-stat">제출 <strong>${view.history.length}/72</strong></span>
-    <span class="ll-stat" id="deadline" ${view.deadline===null ? 'hidden' : ''}></span>`;
+    ${rules.charging ? `<span class="ll-stat">충전 <strong>${view.charge}/${rules.maxCharge}</strong></span>` : ''}
+    <span class="ll-stat">제출 <strong>${view.history.length}/${cardCount(rules)}</strong></span>
+    ${rules.timed ? '<span class="ll-stat" id="deadline"></span>' : ''}`;
   $('players').innerHTML = view.players.map((seat,i) => `<div class="ll-seat" aria-current="${i===view.seat}">
-    <b>${html(seat.name)}</b><small>${seat.substitute ? 'NPC 대체 중' : seat.level==='human' ? '플레이어' : LEVELS[seat.level]} · ${seat.count}장</small></div>`).join('');
-  $('lanes').innerHTML = LANES.map(({label:laneLabel,icon,anchor},index) => {
-    const kind = ownTurn && selected && view.placed<3 ? placement(view.tops,view.charge,selected,index) : null;
-    return `<button class="ll-lane" type="button" data-lane="${index}" ${kind && settings.assist ? `data-kind="${kind}"` : ''} ${ownTurn && view.placed<3 ? '' : 'disabled'}>
+    <b>${html(seat.name)}</b><small>${seat.substitute ? 'NPC 대체 중' : seat.level==='human' ? '플레이어' : 'NPC'} · ${seat.count}장</small></div>`).join('');
+  $('lanes').style.setProperty('--ll-columns',Math.min(3,rules.lines));
+  $('lanes').innerHTML = table.map(({id,label:laneLabel,icon,anchor},index) => {
+    const kind = playing && selected!==null ? placement(view.tops,view.charge,selected,index,rules) : null;
+    return `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${kind && settings.assist ? `data-kind="${kind}"` : ''} ${playing ? '' : 'disabled'}>
       <span class="ll-symbol" aria-hidden="true">${icon}</span><span>${laneLabel}</span>
-      <strong class="ll-value ${view.tops[index]===anchor && (!last || last.lane!==index) ? 'll-anchor' : ''}">${view.tops[index]}</strong>
-      <small>${kind && settings.assist ? html(kinds[kind]) : index===1 ? '홀수 ↔ 짝수' : index===0 ? '큰 숫자로' : '작은 숫자로'}</small></button>`;
+      <strong class="ll-value ${String(view.tops[index]).length>2 ? 'll-wide' : ''} ${view.tops[index]===anchor && (!last || last.lane!==index) ? 'll-anchor' : ''}">${view.tops[index]}</strong>
+      <small>${kind && settings.assist ? html(kinds[kind]) : laneLabels[id]}</small></button>`;
   }).join('');
-  $('lanes').parentElement.classList.toggle('critical',view.remaining===0 || view.charge===0 && view.history.length>=36);
-  $('last-event').innerHTML = last ? label(last) : '세 줄이 열렸습니다.';
-  $('turn-progress').textContent = `${view.placed}/3장 · 최소 1장`;
+  $('lanes').parentElement.classList.toggle('critical',view.remaining===0 || rules.charging && view.charge===0 && view.history.length>=cardCount(rules)/2);
+  $('last-event').innerHTML = last ? label(last) : '배치할 카드를 고르세요.';
+  const minimum = minimumToEnd(view,view.players[view.seat].count);
+  $('turn-progress').textContent = `${view.placed}${rules.unlimited ? '' : '/'+rules.max}장 · 최소 ${minimum}장`;
+  $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
+  $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
   $('hand').innerHTML = cover ? '' : [...view.hand].sort((a,b) => a-b).map(card =>
-    `<button type="button" class="ll-card" data-card="${card}" aria-pressed="${card===selected}" draggable="${ownTurn && view.placed<3}" ${ownTurn && view.placed<3 ? '' : 'disabled'}>${card}</button>`).join('');
+    `<button type="button" class="ll-card ${String(card).length>2 ? 'll-wide' : ''}" data-card="${card}" aria-pressed="${card===selected}" draggable="${playing}" ${playing ? '' : 'disabled'}>${card}</button>`).join('');
   $('handoff').hidden = !cover;
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
-  $('end-turn').disabled = !ownTurn || !view.placed;
-  $('hint').disabled = !ownTurn || view.placed>=3;
-  $('open-signals').disabled = (!room && (cover || view.players.length===1 || !human())) || busy || view.own<0;
+  $('end-turn').disabled = !ownTurn || !canEnd(view);
+  $('hint').disabled = !playing;
+  $('open-signals').hidden = !rules.signaling;
+  $('open-emojis').hidden = $('emoji-actions').hidden || rules.signaling;
+  $('open-signals').disabled = (!room && (cover || !human())) || busy || view.own<0;
+  $('messages').hidden = !rules.signaling;
   const messages = view.signals.filter(entry => entry.turn>=view.turn-1).slice(-3);
-  $('messages').textContent = messages.map(entry => `${view.players[entry.seat].name} · ${entry.lane===null ? '' : LANES[entry.lane].label+' · '}${SIGNALS[entry.key]}`).join(' / ');
+  $('messages').textContent = messages.map(entry => `${view.players[entry.seat].name} · ${entry.lane===null ? '' : table[entry.lane].label+' · '}${SIGNALS[entry.key]}`).join(' / ');
   $('connection-status').textContent = room ? mode==='mock' ? 'Mock · 같은 브라우저에서 동기화 중' : connected ? '온라인 연결됨' : '온라인 연결 대기 중' : '';
   paintClock(false);
 }
@@ -219,7 +234,7 @@ function accept(next) {
   if (signal.aborted) return;
   if (view?.id===next.id && view.version>next.version) return;
   const previous = view;
-  if (!previous || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
+  if (!previous || next.id!==previous.id || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
   view = next;
   store();
   if (next.result) {
@@ -236,8 +251,7 @@ function scheduleNPC() {
   if (!state || state.result || state.players[state.seat].level==='human') return;
   npcTimer = setTimeout(() => {
     const player = state.players[state.seat];
-    const action = automatedAction(projection(state,player.id),player.level);
-    if (action.type==='place') audio.play(action.lane===1 ? 'relay' : 'place');
+    const action = automatedAction(projection(state,player.id));
     perform(action.type,action,player.id);
   },motion() ? Math.min(390,motion()) : 0);
 }
@@ -246,7 +260,7 @@ function animate(from, card, lane, kind) {
   if (!from || !target || !motion()) return;
   const to = target.getBoundingClientRect();
   const node = document.createElement('span');
-  node.className = 'll-ghost';
+  node.className = String(card).length>2 ? 'll-ghost ll-wide' : 'll-ghost';
   node.textContent = card;
   node.setAttribute('aria-hidden','true');
   Object.assign(node.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px'});
@@ -263,6 +277,8 @@ async function perform(type, payload = {}, actor = human()) {
   if (!view || view.result || busy || (!actor && type!=='pulse')) return;
   const from = type==='place' ? $('hand').querySelector(`[data-card="${payload.card}"]`)?.getBoundingClientRect() : null;
   const oldTurn = view.turn;
+  const timedOut = state?.deadline!==null && state?.deadline<=now();
+  if (timedOut && state.players[state.seat].level==='human') { paintClock(); return; }
   feedback();
   try {
     if (room) {
@@ -285,7 +301,7 @@ async function perform(type, payload = {}, actor = human()) {
     if (type==='place') {
       selected = null;
       const event = view.history.findLast(e => e.card===payload.card);
-      if (event && from) {
+      if (event) {
         animate(from,payload.card,payload.lane,event.kind);
         audio.play(event.kind==='forward' ? 'place' : event.kind);
       }
@@ -304,17 +320,17 @@ function choose(card, focus = true) {
   if (focus) $('hand').querySelector(`[data-card="${card}"]`)?.focus();
 }
 function place(lane, card = selected) {
-  if (!card) { feedback('손패에서 숫자 카드부터 고르세요.'); return; }
-  if (!placement(view.tops,view.charge,card,lane)) {
-    feedback(lane===1 ? '교차 줄은 홀짝이 달라야 하고 숫자 차이가 12 이하여야 합니다.' : '방향을 확인하세요. 반대 방향에는 충전 1개와 1–6의 차이가 필요합니다.');
+  if (!Number.isInteger(card)) { feedback('손패에서 숫자 카드부터 고르세요.'); return; }
+  if (!placement(view.tops,view.charge,card,lane,view.settings)) {
+    feedback('이 카드와 줄에 적용된 배치 조건을 확인하세요.');
     audio.play('wrong');
     return;
   }
   perform('place',{card,lane});
 }
 on($('hand'),'click',event => {
-  const card = Number(event.target.closest('[data-card]')?.dataset.card);
-  if (card) choose(card);
+  const card = event.target.closest('[data-card]');
+  if (card) choose(Number(card.dataset.card));
 });
 on($('hand'),'dragstart',event => {
   const card = event.target.closest('[data-card]');
@@ -331,29 +347,36 @@ on($('lanes'),'drop',event => {
   if (button && view.hand.includes(Number(event.dataTransfer.getData('text/plain')))) place(Number(button.dataset.lane),Number(event.dataTransfer.getData('text/plain')));
 });
 on($('arena'),'keydown',event => {
-  if (selected && /^[123]$/.test(event.key) && view.own===view.seat && view.placed<3) {
+  if (selected!==null && /^[1-9]$/.test(event.key) && view.own===view.seat && hasCapacity(view) && Number(event.key)<=view.settings.lines) {
     event.preventDefault();
     place(Number(event.key)-1);
   }
-  if (event.key==='Escape' && selected) choose(selected);
+  if (event.key==='Escape' && selected!==null) choose(selected);
 });
 on($('end-turn'),'click',() => perform('end'));
 on($('hint'),'click',() => {
   if (!view || view.own!==view.seat) return;
-  const move = chooseMove(view,'normal') ?? legalMoves(view.tops,view.charge,view.hand)[0];
+  const move = chooseMove(view);
   if (!move) return feedback('지금 놓을 수 있는 카드가 없습니다.');
   if (selected!==move.card) choose(move.card);
-  feedback(`${move.card} → ${LANES[move.lane].label} · ${kinds[move.kind]}`);
+  feedback(`${move.card} → ${lanes()[move.lane].label} · ${kinds[move.kind]}`);
 });
 on($('reveal'),'click',() => {
   cover = false;
   accept(projection(state,human()));
   $('hand').querySelector('button')?.focus();
 });
-on($('open-signals'),'click',() => { if (view) signalDialog.showModal(); });
-$('signal-options').innerHTML = Object.entries(SIGNALS).flatMap(([key,text]) =>
-  (key==='help' ? [{label:'',index:null}] : LANES.map((lane,index) => ({...lane,index}))).map(({label,index}) =>
-    `<button type="button" class="button secondary" data-key="${key}" data-lane="${index??''}">${label ? label+' · ' : ''}${text}</button>`)).join('');
+function openSignals() {
+  if (!view) return;
+  $('signal-title').textContent = view.settings.signaling ? '협력 신호' : '감정표현';
+  $('signal-copy').hidden = !view.settings.signaling;
+  $('signal-options').innerHTML = view.settings.signaling ? Object.entries(SIGNALS).flatMap(([key,text]) =>
+    (key==='help' ? [{label:'',index:null}] : lanes().map((lane,index) => ({...lane,index}))).map(({label,index}) =>
+      `<button type="button" class="button secondary" data-key="${key}" data-lane="${index??''}">${label ? label+' · ' : ''}${text}</button>`)).join('') : '';
+  signalDialog.showModal();
+}
+on($('open-signals'),'click',openSignals);
+on($('open-emojis'),'click',openSignals);
 on($('signal-options'),'click',event => {
   const button = event.target.closest('[data-key]');
   if (!button) return;
@@ -378,7 +401,10 @@ function connectReactions(next) {
     const member = next.members.find(player => player.id===author);
     $('reactions').textContent = `${member.name} · ${emojis[key][0]}`;
     $('reactions').hidden = false;
-  },ready => { $('emoji-actions').hidden = !ready; });
+  },ready => {
+    $('emoji-actions').hidden = !ready;
+    $('open-emojis').hidden = !ready || next.match.settings.signaling;
+  });
 }
 
 function paintClock(active = true) {
@@ -388,13 +414,10 @@ function paintClock(active = true) {
   if (clock) clock.textContent = `남은 시간 ${seconds}초`;
   if (!active || seconds || busy) return;
   if (room) { if (connected || mode==='mock') perform('pulse'); return; }
-  const player = state.players[state.seat];
-  if (player.level!=='human') return;
-  if (!state.placed) {
-    const move = legalMoves(state.tops,state.charge,state.hands[state.seat])[0];
-    perform('place',move,player.id);
-  }
-  if (!state.result) perform('end',{},player.id);
+  if (state.players[state.seat].level!=='human' || !expireTurn(state,now())) return;
+  cover = !state.result && seats.filter(player => player.level==='human').length>1 && state.players[state.seat].level==='human';
+  accept(projection(state,human()));
+  if (!state.result) showDeal();
 }
 
 function initializeHome() {
@@ -402,17 +425,19 @@ function initializeHome() {
   if (auditState(previous) && !previous.result) saved = previous;
   else if (previous) feedback('저장된 경기를 읽을 수 없습니다. 새 게임을 시작할 수 있습니다.');
   renderSetup();
-  for (const field of ['total','humans','clock']) on($(field),'change',() => {
+  readLocalRules = mountRules($('rule-editor'),settings.rules,() => settings.total);
+  for (const field of ['total','humans']) on($(field),'change',() => {
     const current = names();
     settings.total = Number($('total').value);
     settings.humans = Math.min(settings.total,Number($('humans').value));
-    settings.seconds = Number($('clock').value);
     renderSetup(current);
   });
   on($('setup'),'submit',event => {
     event.preventDefault();
     settings.players = names();
     if (settings.players.some(player => !player.name)) return feedback('플레이어 이름을 입력하세요.');
+    try { settings.rules = readRules(readLocalRules(),settings.total); }
+    catch (error) { feedback(error.message); $('feedback').scrollIntoView({block:'nearest'}); return; }
     persistPrefs();
     startLocal(settings.players.map((player,i) => ({...player,id:'local-'+i})));
   });
@@ -495,7 +520,7 @@ on($('home-back'),'click',() => {
   renderSetup();
 });
 on($('rematch'),'click',async () => {
-  if (!room) return startLocal(seats);
+  if (!room) return startLocal(seats,view.settings);
   try { await backend.command('rematch',code); location.assign(lobbyURL()); }
   catch (error) { feedback(error.message); }
 });

@@ -72,7 +72,7 @@ export function mountRules(container,initial,playerCount,changed) {
   const status = message => { container.querySelector('[data-rules-status]').textContent = message; };
   const ruleFields = groups.flatMap(([,fields]) => Object.keys(fields));
   const value = input => input.type==='checkbox' ? input.checked : input.type==='number' ? input.valueAsNumber : input.value;
-  const read = () => ({...Object.fromEntries(ruleFields.map(key => [key,value(field(key))]))),
+  const read = () => ({...Object.fromEntries(ruleFields.map(key => [key,value(field(key))])),
     handSizes:DEFAULT_RULES.handSizes.map((_,i) => value(field(`hand-${i}`))),
     anchors:[...anchors.querySelectorAll('input')].map(value),
   });

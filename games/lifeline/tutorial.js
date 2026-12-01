@@ -1,4 +1,6 @@
-import { LANES, placement } from './rules.js';
+import { DEFAULT_RULES,lanesFor,placement } from './settings.js';
+
+const lanes = lanesFor(DEFAULT_RULES);
 
 const lessons = [
   { title:'상승 줄에 놓기', text:'상승 줄은 맨 위 숫자보다 큰 카드를 받습니다. 14 위에 21을 놓아 보세요.', card:21, tops:[14,36,57], lanes:[0] },
@@ -22,7 +24,7 @@ export function startTutorial($, feedback) {
     $('lesson-next').disabled = true;
     $('lesson-next').hidden = index===lessons.length-1;
     $('lesson-start').hidden = true;
-    const answers = lesson.card ? LANES.map((lane,i) => [
+    const answers = lesson.card ? lanes.map((lane,i) => [
       `${lane.icon} ${lane.label} · ${lesson.tops[i]}`,
       lesson.lanes.includes(i) && Boolean(placement(lesson.tops,lesson.charge??0,lesson.card,i)),
     ]) : lesson.options;
