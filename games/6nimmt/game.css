@@ -154,7 +154,7 @@
   -webkit-mask: url("../../assets/bull-crest.svg") center / var(--crest-scale) auto no-repeat;
   mask: url("../../assets/bull-crest.svg") center / var(--crest-scale) auto no-repeat;
 }
-.card[data-penalty="2"] {
+:is(.card,.card-grade)[data-penalty="2"] {
   --paper: linear-gradient(145deg,#d4e0e7,#8c9eb1);
   --ink: #121c2e;
   --card-detail: #263950;
@@ -162,7 +162,7 @@
   --crest-scale: 61%;
   --crest-opacity: .18;
 }
-.card[data-penalty="3"] {
+:is(.card,.card-grade)[data-penalty="3"] {
   --paper: linear-gradient(145deg,#e6bd91,#b17951);
   --ink: #22140e;
   --card-detail: #442419;
@@ -171,7 +171,7 @@
   --crest-opacity: .22;
 }
 .card[data-penalty="3"]::before { border-block-width: 2px; }
-.card[data-penalty="5"] {
+:is(.card,.card-grade)[data-penalty="5"] {
   --paper: linear-gradient(145deg,#792944,#42162a);
   --ink: #ffedcb;
   --card-detail: #ffcf81;
@@ -180,7 +180,7 @@
   --crest-opacity: .24;
 }
 .card[data-penalty="5"]::before { border-width: 1px 2px; }
-.card[data-penalty="7"] {
+:is(.card,.card-grade)[data-penalty="7"] {
   --paper: linear-gradient(150deg,#131c31,#101522 58%,#242631);
   --ink: #fff2ce;
   --card-detail: #ffd48c;

@@ -81,8 +81,8 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
     with page_for(browser) as (_, page):
         open_page(page)
-        expect(page.locator("#count")).to_have_text("1개 게임")
-        assert not any(path.startswith("games/") for path in measure(page, "portal"))
+        expect(page.locator("#count")).to_have_text("2개 게임")
+        assert not any(path.startswith("games/") and path.endswith(".js") for path in measure(page, "portal"))
         capture(page, "portal")
         page.locator("#featured").get_by_role("link", name="게임 시작").click()
         expect(page.locator("#setup")).to_be_visible()
@@ -108,7 +108,7 @@ with sync_playwright() as playwright:
         page.locator('[data-action="hand"]').click()
         expect(page.locator('[data-action="select"]').first).to_be_visible()
         page.locator('a.brand').click()
-        expect(page.locator("#count")).to_have_text("1개 게임")
+        expect(page.locator("#count")).to_have_text("2개 게임")
         open_page(page, "games/6nimmt/tutorial.html")
         expect(page.locator("#lesson-title")).to_have_text("카드 숫자와 벌점")
         page.locator("#lesson-next").click()
@@ -128,7 +128,7 @@ with sync_playwright() as playwright:
         expect(host.locator("#room-preset")).to_be_visible()
         lobby_assets = measure(host, "mock_lobby")
         if args.check_core:
-            assert {"games/6nimmt/rules.js", "games/6nimmt/mock-room.js", "games/6nimmt/play.js"}.isdisjoint(lobby_assets)
+            assert {"games/6nimmt/rules.js", "games/6nimmt/mock-room.js", "games/6nimmt/play.js", "games/6nimmt/play-cinematic.js"}.isdisjoint(lobby_assets)
         capture(host, "lobby")
         host.fill("#nickname", "방장")
         host.fill("#room-name", "회귀 테스트")
@@ -231,12 +231,20 @@ with sync_playwright() as playwright:
                     response = route.fetch(url=previous + path)
                     assert response.ok, response.status
                     route.fulfill(response=response)
-                page.route(lambda url, path=path: urlsplit(url).path == urlsplit(root + path).path, serve)
+                page.route(lambda url, path=path: not urlsplit(url).query and urlsplit(url).path == urlsplit(root + path).path, serve)
 
-        for path in ["games/6nimmt/play.js", "games/6nimmt/tutorial.js", "shared/portal.js", "shared/preferences.js"]:
+        with page_for(browser) as (_, page):
+            use_cached(page, "games/6nimmt/")
+            open_page(page, "games/6nimmt/")
+            start(page, "single", "chaos")
+            expect(page.locator("#item-toggle")).to_be_visible()
+            page.locator("#item-toggle").click()
+            expect(page.locator("#item-dialog")).to_be_visible()
+
+        for path in ["games/6nimmt/presentation.js", "games/6nimmt/tutorial.js", "shared/portal.js", "shared/preferences.js"]:
             with page_for(browser) as (_, page):
                 use_cached(page, path)
-                if path.endswith("play.js") or path.endswith("preferences.js"):
+                if path.endswith("presentation.js") or path.endswith("preferences.js"):
                     open_page(page, "games/6nimmt/")
                     expect(page.locator("#speed")).to_have_value("1500")
                     start(page, "single")
@@ -245,7 +253,7 @@ with sync_playwright() as playwright:
                     expect(page.locator("#lesson-title")).to_have_text("카드 숫자와 벌점")
                 else:
                     open_page(page)
-                    expect(page.locator(".game-tile")).to_contain_text("싱글 · 로컬 · 온라인")
+                    expect(page.locator(".game-tile").filter(has_text="젝스님트")).to_contain_text("싱글 · 로컬 · 온라인")
 
         for cached_ui in [False, True]:
             with page_for(browser) as (_, page):

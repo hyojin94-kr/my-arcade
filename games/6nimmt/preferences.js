@@ -11,8 +11,21 @@ export function gamePreferences() {
   };
 }
 
+export function cinematicPreferences() {
+  const {quality,uiVolume,cardVolume,fxVolume} = readStorage(key);
+  const volume = (value,fallback) => Number.isInteger(value) && value>=0 && value<=100 ? value : fallback;
+  return {
+    quality: ['low','high','ultra'].includes(quality) ? quality : 'high',
+    ui: volume(uiVolume,75),
+    card: volume(cardVolume,85),
+    fx: volume(fxVolume,85),
+  };
+}
+
 export function setGamePreference(name, value) {
-  writeStorage(key,{ ...gamePreferences(), [name]:value });
-  // Keep the previous release able to read choices made before a rollback.
-  writeStorage(legacyKey,{ ...readStorage(legacyKey), [name]:value });
+  writeStorage(key,{ ...readStorage(key), ...gamePreferences(), [name]:value });
+  if (name==='speed' || name==='prediction') {
+    // Keep the previous release able to read choices made before a rollback.
+    writeStorage(legacyKey,{ ...readStorage(legacyKey), [name]:value });
+  }
 }

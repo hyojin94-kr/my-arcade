@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#090d16">
   <title>젝스님트 DELUXE · MY ARCADE</title>
   <link rel="stylesheet" href="../../shared/arcade.css">
-  <link rel="stylesheet" href="./game.css">
+  <link rel="stylesheet" href="./game.css?v=2.1">
+  <link rel="stylesheet" href="./cinematic.css">
 </head>
 <body>
   <header class="site-header">
@@ -53,13 +54,13 @@
         <h2 id="round"></h2>
         <span id="phase-status" class="compact-phase"></span>
         <p id="status" role="status" hidden></p>
-        <p id="item-notice" role="status" hidden></p>
-        <button type="button" class="button secondary" id="item-toggle" hidden>아이템</button>
         <button type="button" class="button secondary" id="compact-tools">설정</button>
       </div>
       <div class="play-grid">
         <div id="scores" class="scores"></div>
         <div id="board" class="board"></div>
+        <div id="round-banner" role="status" hidden></div>
+        <div id="item-announcements" role="status" aria-live="polite" aria-relevant="additions"></div>
         <div class="play-console">
           <div class="play-content">
             <div id="reveal" class="reveal" hidden></div>
@@ -70,6 +71,25 @@
                 <span id="remaining" role="timer"></span><progress id="clock-bar" aria-label="선택 제한시간"></progress>
               </div>
             </div>
+            <section id="item-controls" aria-label="내 아이템" hidden>
+              <div id="item-inventory" role="group" aria-label="보유 아이템"></div>
+              <span id="item-limit"></span>
+              <form id="item-form" hidden>
+                <strong id="item-title"></strong>
+                <p id="item-description"></p>
+                <div class="item-targets">
+                  <label class="field" id="item-seat-field" hidden>플레이어<select id="item-seat"></select></label>
+                  <label class="field" id="item-card-field" hidden>내 카드<select id="item-card"></select></label>
+                  <label class="field" id="item-row-field" hidden>테이블 줄<select id="item-row"></select></label>
+                </div>
+                <p id="item-message" role="status"></p>
+                <div class="actions">
+                  <button id="item-submit" class="button primary" type="submit">발동</button>
+                  <button id="item-cancel" class="button secondary" type="button">취소</button>
+                </div>
+              </form>
+              <output id="item-insight" aria-live="polite" hidden></output>
+            </section>
             <div id="action" class="panel stack"></div>
           </div>
           <div id="reaction-panel" class="reaction-panel" hidden>
@@ -98,10 +118,20 @@
         <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
       </label>
       <p id="fixed-speed" class="muted" hidden></p>
+      <label class="field">그래픽 품질
+        <select id="graphics-quality"><option value="low">LOW</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select>
+      </label>
       <label class="sound"><input id="sound" type="checkbox" checked> 효과음</label>
+      <details class="panel">
+        <summary>효과음 음량</summary>
+        <label class="field">조작 <input id="uiVolume" type="range" min="0" max="100" step="5"></label>
+        <label class="field">카드 <input id="cardVolume" type="range" min="0" max="100" step="5"></label>
+        <label class="field">특수 효과 <input id="fxVolume" type="range" min="0" max="100" step="5"></label>
+      </details>
       <label class="sound"><input id="predict" type="checkbox" checked> 배치 예상</label>
       <label class="sound"><input id="show-reactions" type="checkbox" checked> 감정표현 표시</label>
       <button class="button secondary" id="replay" type="button" disabled>마지막 턴 다시보기</button>
+      <details id="item-history-panel" class="panel" hidden><summary>최근 아이템 사용</summary><ol id="item-history"></ol></details>
       <details id="log-panel" class="panel" hidden><summary>배치 기록</summary><ol id="log"></ol></details>
       <details id="penalty-panel" class="panel" hidden><summary>턴별 벌점 기록</summary><ol id="penalty-log"></ol></details>
       <details id="round-log" class="panel" hidden><summary>라운드별 점수표</summary><div id="round-tables"></div></details>
@@ -120,20 +150,6 @@
       <div id="replay-cards" class="reveal"></div>
     </div>
   </dialog>
-  <dialog id="item-dialog" class="game-dialog" aria-labelledby="item-title">
-    <div class="replay-heading"><h2 id="item-title">아이템</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
-    <form class="stack" id="item-form">
-      <p id="item-effects" class="muted"></p>
-      <p id="item-insight"></p>
-      <label class="field">보유 아이템<select id="item-choice"></select></label>
-      <p id="item-description"></p>
-      <label class="field" id="item-seat-field" hidden>플레이어<select id="item-seat"></select></label>
-      <label class="field" id="item-card-field" hidden>내 카드<select id="item-card"></select></label>
-      <label class="field" id="item-row-field" hidden>테이블 줄<select id="item-row"></select></label>
-      <p id="item-message" role="status"></p>
-      <button id="item-submit" class="button primary" type="submit">아이템 사용 확인</button>
-    </form>
-  </dialog>
-  <script type="module" src="./play.js"></script>
+  <script type="module" src="./play-cinematic.js"></script>
 </body>
 </html>

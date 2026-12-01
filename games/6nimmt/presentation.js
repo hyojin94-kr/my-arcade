@@ -1,15 +1,17 @@
 import { bull, dealNumber, rowScore } from './rules.js';
 import { pointsForDeal } from './variants.js';
-import { effect } from './effects.js';
+import { cardAppearance, cardBody } from './card-appearance.js';
+export { cardTone, cardBody } from './card-appearance.js';
+import { effect } from './effects.js?v=2.1';
+import { penaltyIntensity, penaltyOutcomes } from './cinematic.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { removeAfter } from '../../shared/page-scope.js';
 
 const colors = ['#9dbfd3', '#d8a5b9', '#e2bc80', '#a0c3ab', '#b9abd4', '#e6a78b'];
 export const accent = seat => colors[seat] ? `style="--accent:${colors[seat]}"` : '';
-export const cardBody = (number,point=bull(number)) => `<b>${number}</b><span>🐂 ${point}</span>`;
-export const cardTone = points => points>=7 ? 7 : points>=5 ? 5 : points>=3 ? 3 : points;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const cardStyle = (points, seat, viewer) => `data-penalty="${cardTone(points)}" ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
+const cardStyle = (number, points, maximum, seat, viewer) =>
+  `${cardAppearance(number,points,maximum)} ${accent(seat)}${seat === viewer ? ' data-own="true"' : ''}`;
 
 function delay(ms, signal) {
   if (signal.aborted) return Promise.resolve();
@@ -37,14 +39,18 @@ async function animate(node, frames, timing, signal) {
 
 function seatStatus(view, seat) {
   if (view.substitutes?.[seat]) return ['NPC 대체', 'away'];
-  if (view.players[seat].level !== 'human') return ['NPC', ''];
+  if (view.players[seat].level !== 'human') return view.phase === 'pick'
+    ? view.picked[seat] ? ['NPC · 선택 완료','ready'] : ['NPC 판단 중',''] : ['NPC',''];
   if (view.phase === 'take' && view.pending.seat === seat) return ['줄 선택 중', ''];
   if (view.phase === 'round-end') return view.roundReady?.[seat] ? ['✓ 준비 완료','ready'] : ['결과 확인 중',''];
-  if (view.phase === 'pick') return view.picked[seat] ? ['✓ 선택 완료', 'ready'] : ['◷ 카드 선택 중', ''];
+  if (view.phase === 'pick') {
+    if (view.picked[seat]) return ['✓ 선택 완료','ready'];
+    return [view.own?.seat===seat ? '내 차례 · 선택 가능':'◷ 카드 선택 중','choosing'];
+  }
   return view.phase === 'placing' ? ['배치 중', ''] : ['', ''];
 }
 
-export function createPresenter({ scores, board, reveal, layer, audio, speed }) {
+export function createPresenter({ scores, board, reveal, layer, audio, speed, quality = ()=>'high', onOutcome }) {
   let roster;
   let plaques;
 
@@ -58,7 +64,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       const seats = view.players.map((player, seat) => {
         const name = escapeHtml(player.name);
         return `<div class="score" data-seat="${seat}" ${accent(seat)}>
-          <span class="score-name"><span class="seat-online" role="img" hidden></span><span title="${name}">${name}</span></span>
+          <span class="score-name"><small class="seat-rank"></small><span class="seat-online" role="img" hidden></span><span title="${name}">${name}</span></span>
           <b></b><small class="seat-state" hidden></small>
         </div>`;
       });
@@ -67,7 +73,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
         <div class="score-rail rail-right">${seats.slice(split).join('')}</div>`;
       plaques = Array.from(scores.querySelectorAll('.score'),element=>({
         element, points:element.querySelector('b'), state:element.querySelector('.seat-state'),
-        indicator:element.querySelector('.seat-online'),
+        indicator:element.querySelector('.seat-online'), rank:element.querySelector('.seat-rank'),
       }));
       roster = nextRoster;
     }
@@ -75,7 +81,11 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     for (const [seat,player] of view.players.entries()) {
       const [label, status] = showState ? seatStatus(view, seat) : ['', ''];
       const connected = showState && view.present && player.level === 'human' ? view.present.includes(player.id) : null;
-      const {element, points, state, indicator} = plaques[seat];
+      const {element, points, state, indicator, rank} = plaques[seat];
+      const position = 1+view.scores.filter(score=>score<view.scores[seat]).length;
+      rank.hidden = !showState;
+      rank.textContent = position+'위';
+      element.dataset.status = status;
       element.toggleAttribute('data-own',seat === viewer);
       points.textContent = `${view.scores[seat]}점`;
       state.hidden = !label;
@@ -107,8 +117,9 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
         ${Array.from({ length:capacity }, (_, slot) => {
           const card = shown[slot];
           if (card === undefined) return `<div class="empty" data-slot="${slot}" aria-hidden="true">·</div>`;
+          if (card === null) return `<div class="card masked-card" data-slot="${slot}" aria-hidden="true"></div>`;
           const point=penalties?.[card] ?? bull(card);
-          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(point,owners.get(card),viewer)}>${cardBody(card,point)}</div>`;
+          return `<div class="card ${fresh === card ? 'fresh' : ''}" data-slot="${slot}" ${cardStyle(card,point,view.rules?.penaltyMax,owners.get(card),viewer)}>${cardBody(card,point)}</div>`;
         }).join('')}${controls}</div>`;
     }).join('');
   }
@@ -124,7 +135,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
         <span>${escapeHtml(view.players[seat].name)}${seat === viewer ? ' <small class="own-tag">내 카드</small>' : ''}</span>
         ${masked ? '' : orderBadge(view,seat)}
         <div class="card-turn ${masked && seat !== viewer ? 'face-down' : ''}">
-          <div class="card card-front" ${cardStyle(points,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card,points)}</div>
+          <div class="card card-front" ${cardStyle(card,points,view.rules?.penaltyMax,seat,viewer)}${masked && seat !== viewer ? ' aria-hidden="true"' : ''}>${cardBody(card,points)}</div>
           ${masked && seat !== viewer ? '<div class="card card-back" aria-hidden="true"></div>' : ''}
         </div>
       </div>`).join('');
@@ -142,7 +153,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     audio.play('reveal');
     const flipped = [...reveal.querySelectorAll('.face-down')];
     await Promise.all(flipped.map(async node => {
-      await animate(node,[{ transform:'rotateY(180deg)' },{ transform:'rotateY(0)' }],
+      await animate(node,[{ transform:'rotateY(180deg) scale(.985)' },{ transform:'rotateY(92deg) scale(1.035)',offset:.47 },{ transform:'rotateY(0) scale(1)' }],
         {duration:duration(520), easing:'ease-in-out', fill:'forwards'},signal);
       node.classList.remove('face-down');
       node.querySelector('.card-front').removeAttribute('aria-hidden');
@@ -179,69 +190,74 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     (layer instanceof HTMLDialogElement ? layer : window).scrollBy({top:jump,behavior:'instant'});
   }
 
-  function fly(source, target, ms, signal, shrink = 1) {
+  async function fly(source, target, ms, signal, shrink = 1, pile = null) {
     if (!source || !target || signal.aborted || reducedMotion()) return delay(ms,signal);
-    const card = source.cloneNode(true);
-    const box = source.getBoundingClientRect();
+    const box=source.getBoundingClientRect();
+    const end=target.getBoundingClientRect();
+    if (!box.width || !end.width) return delay(ms,signal);
+    const card=source.cloneNode(true);
     card.classList.remove('card-front','fresh');
     card.classList.add('flying-card');
     card.setAttribute('aria-hidden','true');
-    card.style.width = `${box.width}px`;
-    card.style.height = `${box.height}px`;
+    card.style.width=box.width+'px';
+    card.style.height=box.height+'px';
     source.classList.add('flight-source');
     layer.append(card);
-    return new Promise(resolve => {
-      const start = performance.now();
-      let request;
-      const finish = () => {
-        cancelAnimationFrame(request);
-        signal.removeEventListener('abort',finish);
-        card.remove();
-        resolve();
-      };
-      const move = now => {
-        const from = source.getBoundingClientRect();
-        const to = target.getBoundingClientRect();
-        const t = Math.min(1,(now-start)/Math.max(1,ms));
-        const eased = t*t*(3-2*t);
-        const width = to.width * shrink;
-        const height = to.height * shrink;
-        const x = from.left + (to.left + (to.width-width)/2 - from.left) * eased;
-        const y = from.top + (to.top + (to.height-height)/2 - from.top) * eased - Math.sin(Math.PI*t)*20;
-        const sx = 1 + (width/box.width-1)*eased;
-        const sy = 1 + (height/box.height-1)*eased;
-        card.style.transform = `translate3d(${x}px,${y}px,0) scale(${sx},${sy}) rotate(${Math.sin(Math.PI*t)*4}deg)`;
-        if (t === 1) finish();
-        else request = requestAnimationFrame(move);
-      };
-      signal.addEventListener('abort',finish,{once:true});
-      request = requestAnimationFrame(move);
-    });
+    const x=end.left+end.width*(1-shrink)/2;
+    const y=end.top+end.height*(1-shrink)/2;
+    const scaleX=end.width*shrink/box.width;
+    const scaleY=end.height*shrink/box.height;
+    const frames=[
+      {transform:`translate3d(${box.left}px,${box.top}px,0)`},
+      {transform:pile
+        ? `translate3d(${pile.left-box.width/2}px,${pile.top-box.height/2}px,0) scale(.82) rotate(7deg)`
+        : `translate3d(${(box.left+x)/2}px,${(box.top+y)/2-11}px,0) rotate(4deg)`,offset:pile?.offset ?? .46},
+      {transform:`translate3d(${x}px,${y}px,0) scale(${scaleX},${scaleY})`},
+    ];
+    try {
+      await animate(card,frames,{duration:ms,easing:'cubic-bezier(.29,.08,.22,.98)',fill:'forwards'},signal);
+    } finally {
+      card.remove();
+      source.classList.remove('flight-source');
+    }
   }
 
-  async function collect(row, score, event, from, signal) {
+  async function collect(row, score, event, from, signal, intensity) {
     if (!score || signal.aborted) return;
     row.classList.add('penalty');
+    row.dataset.impact=intensity;
     const entries = [...row.querySelectorAll('.card')];
     entries.forEach(card => card.classList.add('penalty-card'));
     frame(entries[0],score);
-    effect(row,event,false,{shatter:false,label:false,layer,signal});
-    audio.play('boom');
+    effect(row,event,false,{layer,signal,quality:quality(),intensity});
+    if (intensity!=='none') audio.play('penalty-'+intensity);
+    const bounds=row.getBoundingClientRect();
+    const pile={left:bounds.left+bounds.width*.62,top:bounds.top+bounds.height*.52,offset:.34};
     await Promise.all(entries.map(async (entry,index) => {
       await delay(duration(index*46),signal);
-      await fly(entry,score,duration(530),signal,.48);
+      await fly(entry,score,duration(530),signal,.48,{...pile,top:pile.top+index*1.1});
     }));
     if (signal.aborted) return;
     const pop = document.createElement('strong');
     pop.className = 'score-gain';
+    pop.dataset.impact = intensity;
     pop.textContent=`${event.penalty>0?'+':''}${event.penalty}점`;
     score.querySelector('.score-gain')?.remove();
     score.append(pop);
-    removeAfter(pop,650,signal);
+    removeAfter(pop,850,signal);
+    await countUp(score,event,from,signal);
+    await delay(duration(80),signal);
+  }
+
+  async function countUp(score,event,from,signal) {
     const number = score.querySelector('b');
     const total = event.scores[event.seat];
     const started = performance.now();
     const time = duration(170);
+    if (reducedMotion()) {
+      number.textContent=total+'점';
+      return delay(time,signal);
+    }
     await new Promise(resolve => {
       let request;
       const finish = () => {
@@ -259,13 +275,13 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
       signal.addEventListener('abort',finish,{once:true});
       request = requestAnimationFrame(tick);
     });
-    await delay(duration(80),signal);
   }
 
   async function place(view, event, count, signal) {
     const row = board.children[event.row];
     const source = reveal.querySelector(`[data-seat="${event.seat}"] .card-front`);
     const score = scores.querySelector(`[data-seat="${event.seat}"]`);
+    const intensity=penaltyIntensity(event.penalty,view.rules);
     const taken=event.taken?.length || event.taken===undefined && event.penalty>0;
     const index=taken ? 0 : view.rows[event.row].length;
     const destination = () => board.children[event.row]?.querySelector(`[data-slot="${index}"]`);
@@ -276,7 +292,7 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     await delay(duration(300),signal);
     if (signal.aborted) return;
     if (taken) {
-      await collect(row,score,event,view.scores[event.seat],signal);
+      await collect(row,score,event,view.scores[event.seat],signal,intensity);
       if (signal.aborted) return;
       drawBoard(view,count,{emptyRow:event.row});
       board.children[event.row].classList.add('target');
@@ -290,8 +306,13 @@ export function createPresenter({ scores, board, reveal, layer, audio, speed }) 
     drawScores(landed,layer === document.body);
     source?.closest('.revealed')?.remove();
     reveal.hidden = reveal.children.length === 0;
-    effect(board.children[event.row],event,true,{layer,signal});
+    effect(board.children[event.row],event,true,{layer,signal,quality:quality(),intensity});
     audio.play('place');
+    const modifiers=penaltyOutcomes(event);
+    if (modifiers.length) {
+      if (onOutcome) onOutcome(event,modifiers);
+      else for (const result of modifiers) audio.play(result.cue);
+    }
     await delay(duration(200),signal);
   }
 
