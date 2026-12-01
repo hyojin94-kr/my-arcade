@@ -59,3 +59,18 @@ Chromium에서 로컬 규칙으로 만든 10개 공개 이벤트를 한꺼번에
 - 수정 범위는 `games/6nimmt/`, 두 개의 회귀 테스트와 이 문서다. 공용 파일, 더게임, 관리자, 운영 DB 수정은 없다. 이미지·오디오 자산과 새 라이브러리를 추가하지 않았다. 변경한 게임 파일의 원본 바이트 합계는 기준 대비 약 44KB 늘었다. 아이템 이벤트는 기존 스냅샷을 사용하며 별도 RPC를 추가하지 않았다.
 - 기능 단계 SHA는 `c9b3c051fb779fe017112fc0831ce8bdbfd46771`, `e958f51692270cf3af1704cedf8643c408fad962`, `7a9883b190ca210cc68f8294a5ddbd0db419db8f`다. 최종 반영점은 [개발 브랜치](https://github.com/hyojin94-kr/my-arcade/tree/feat/6nimmt-v2.1-cinematic) 헤드에서 확인한다. 작업 도중 운영 main은 별도 작업에서 `6b5d52934073ddc7b67519afe0c58cbf71a91b64`로 이동했다.
 - 배포 승인 뒤 최신 main과 대상 파일을 비교하고 최신 베이스에서 테스트를 재실행한다. SQL 카탈로그 기대 목록에 `lifeline`이 반영됐는지 확인한다. 배포 뒤에는 Pages SHA와 캐시를 확인하고 승인된 테스트 방에서 두 세션으로 타이머, 발동·재접속, 비공개 결과를 확인한다. V2.1에 필요한 DB 마이그레이션은 없다.
+
+## 운영 통합
+
+- 통합 기준 main `6b5d52934073ddc7b67519afe0c58cbf71a91b64`, 개발 입력 `b5099fcbff72fcd9046de0af0274c8ec8d38b76c`. 당시 더게임의 Pages와 Supabase 검사가 성공했다. [기준 Pages](https://github.com/hyojin94-kr/my-arcade/actions/runs/46662898805)
+- 독립 worktree에서 기존 두 브랜치를 충돌 없이 병합했다. `games/lifeline/`, `shared/`, `admin/`, `supabase/`를 통합 기준 main과 비교해 파일이 모두 같은 것을 확인했다.
+- 구버전 HTML이 캐시에 남은 동안에도 동작하도록 `play.js`와 `item-ui.js`를 유지했다. V2.1은 새 `play-cinematic.js`와 `item-controls.js`를 사용하며 변경된 화면 의존성의 캐시 키를 분리했다. 기존 캐시 HTML에서 아이템 창이 열리는 것을 확인했다.
+- 통합 후보에서 JavaScript 52개, PostgreSQL 통합 테스트, Chromium 표준과 캐시 재공급 테스트, 젝스님트 10종 효과·일반·20초 타이머·10초 하드코어, 더게임의 PC·모바일과 두 탭 Mock, 관리자 권한과 게임별 집계를 확인했다. 최신 main에서는 이전 SQL 카탈로그 기대값 문제도 해결돼 있었다.
+- 운영 통합 대상은 정적 프런트엔드다. 운영 경기에는 참가하지 않았고 서비스 역할이나 마이그레이션 명령을 사용하지 않았다. 공개 검증은 새 Pages 파일, 두 게임의 오프라인 진입과 대기실·관리자 진입점으로 제한한다. [Pages 실행 목록](https://github.com/hyojin94-kr/my-arcade/actions/workflows/pages/pages-build-deployment)
+
+## 운영 배포 확인
+
+- 최종 main과 Pages SHA 모두 `396b7abc6fc6afadd01939c799aca7fbaae3b951`. GitHub Pages와 Supabase 연동 검사가 성공했다. [최종 Pages 실행](https://github.com/hyojin94-kr/my-arcade/actions/runs/46672325530)
+- 공개 브라우저에서 HTTP GET만 허용해 두 게임 포털, 젝스님트 V2.1의 손패 옆 아이템과 그래픽 설정, 더게임 싱글 보드와 대기실, 관리자 로그인 화면을 확인했다. 주요 공개 자산은 배포 SHA의 파일과 바이트 단위로 일치했다. 공개 Auth 설정은 익명 인증 활성 상태였다. [운영 사이트](https://hyojin94-kr.github.io/my-arcade/)
+- 새 Supabase 마이그레이션과 운영 데이터 조작은 없었다. 운영 사용자 세션의 로그인·이어하기, 실제 온라인 경기 중 상태 전환 및 운영 관리자 계정의 작업은 검증 범위 밖이다. 로컬 Mock과 PostgreSQL fixture로 해당 회귀를 점검했다.
+- 이 사후 기록은 개발 브랜치의 문서 커밋으로 보존한다. 운영 SHA를 재배포하지 않는다.
