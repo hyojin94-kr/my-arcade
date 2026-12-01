@@ -33,7 +33,7 @@ export function createTable($) {
     $('lanes').innerHTML = lanes.map(({id,label,icon},index) =>
       `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}">
         <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
-        <span class="ll-stack"></span><small class="ll-lane-status"></small></button>`).join('');
+        <span class="ll-stack"></span><span class="ll-intent ll-back" aria-hidden="true" hidden></span><small class="ll-lane-status"></small></button>`).join('');
     laneNodes = [...$('lanes').children];
     return true;
   }
@@ -108,7 +108,7 @@ export function createTable($) {
       }
       const node = hand.get(card);
       node.disabled = !playing;
-      node.draggable = playing;
+
       node.setAttribute('aria-pressed',String(card===selected));
       return node;
     });
@@ -122,12 +122,20 @@ export function createTable($) {
       node.disabled = !playing;
       node.toggleAttribute('data-over',Boolean(kind && over===index));
       node.setAttribute('aria-label',`${lanes[index].label} ${view.tops[index]}${kind && assist ? ` · ${guidance[kind]}` : ''}`);
-      if (kind && (assist || over!==null)) node.dataset.kind = kind;
+      if (kind && assist) node.dataset.kind = kind;
       else delete node.dataset.kind;
-      node.querySelector('small').textContent = kind && (assist || over!==null) ? guidance[kind] : '';
+      node.querySelector('small').textContent = kind && assist ? guidance[kind] : '';
     }
   }
 
-  return {ensure,reset,land,deck,updateSeats,updateHand,highlights,
+  function preview(lane,seat) {
+    for (const [index,node] of laneNodes.entries()) {
+      const ghost = node.querySelector('.ll-intent');
+      ghost.hidden = index!==lane;
+      if (index===lane) ghost.dataset.owner = seat;
+    }
+  }
+
+  return {ensure,reset,land,deck,updateSeats,updateHand,highlights,preview,
     card:card => hand.get(card), lane:index => laneNodes[index], seat:index => seats.get(index)};
 }

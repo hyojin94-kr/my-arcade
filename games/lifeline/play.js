@@ -4,6 +4,8 @@ import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
 import { cardFace } from './table-cards.js';
 import { createTable } from './table-view.js';
+import { installDrag } from './table-drag.js';
+import { mockPileIntent } from './table-intent.js';
 import { automatedAction, chooseMove } from './npc.js';
 import { tableAudio } from './audio.js';
 import { bindLayout, gamePreferenceKey, preferences, readStorage, setPreference, writeStorage } from '../../shared/player-preferences.js';
@@ -54,11 +56,13 @@ let selected, npcTimer, clockTimer, heartbeat, busy = false, cover = false, save
 const signalDialog = $('signal-dialog');
 let reactions, reactionMatch, serverOffset = 0, replayStep = 0;
 let replayEvents = [];
+let intent, dragCard = null, dragLane = null;
 const ghosts = new Map();
 
 function stopEffects() {
   for (const [animation,node] of ghosts) { animation.cancel(); node?.remove(); }
   ghosts.clear();
+  drag.reset();
 }
 signal.addEventListener('abort', () => {
   clearTimeout(npcTimer);
@@ -67,6 +71,7 @@ signal.addEventListener('abort', () => {
   unwatch?.();
   reactions?.close();
   stopEffects();
+  intent?.close();
   audio.dispose();
 },{once:true});
 on(document,'pointerdown',audio.unlock);
@@ -188,12 +193,16 @@ function renderReplay() {
 on($('replay-prev'),'click',() => { replayStep--; renderReplay(); });
 on($('replay-next'),'click',() => { replayStep++; renderReplay(); });
 
+const ownTurn = () => view && !view.result && view.own===view.seat && !cover && !busy &&
+  !view.players[view.seat].substitute && view.players[view.seat].level==='human';
+const playing = () => ownTurn() && hasCapacity(view);
+const highlight = () => { if (view) board.highlights(view,dragCard ?? selected,playing(),settings.assist || dragCard!==null,dragLane); };
+
 function render() {
-  const ownTurn = view.own===view.seat && !cover && !busy && !view.players[view.seat].substitute && view.players[view.seat].level==='human';
+  const acting = ownTurn();
   const last = view.history.at(-1);
   const rules = view.settings;
   const table = lanes();
-  const playing = ownTurn && hasCapacity(view);
   const turnName = view.players[view.seat].name;
   $('turn-title').textContent = `${view.turn}턴 · ${turnName}`;
   $('metrics').innerHTML = `<span class="ll-stat">덱 <strong>${view.remaining}</strong></span>
@@ -205,18 +214,18 @@ function render() {
   const bottom = view.own>=0 ? view.own : state && view.players[view.seat].level==='human' ? view.seat : localHuman ?? view.seat;
   board.updateSeats(view,bottom);
   board.deck(view.remaining,cardCount(rules));
-  board.highlights(view,selected,playing,settings.assist);
+  highlight();
   $('last-event').innerHTML = last ? label(last) : '배치할 카드를 고르세요.';
   const minimum = minimumToEnd(view,view.players[view.seat].count);
   $('turn-progress').textContent = `${view.placed}${rules.unlimited ? '' : '/'+rules.max}장 · 최소 ${minimum}장`;
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
   $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
-  board.updateHand(view,playing,selected);
+  board.updateHand(view,playing(),selected);
   $('handoff').hidden = !cover;
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
-  $('end-turn').disabled = !ownTurn || !canEnd(view);
-  $('hint').disabled = !playing;
+  $('end-turn').disabled = !acting || !canEnd(view);
+  $('hint').disabled = !playing();
   $('open-signals').hidden = !rules.signaling;
   $('open-emojis').hidden = $('emoji-actions').hidden || rules.signaling;
   $('open-signals').disabled = (!room && (cover || !human())) || busy || view.own<0;
@@ -230,6 +239,10 @@ function accept(next) {
   if (signal.aborted) return;
   if (view?.id===next.id && view.version>next.version) return;
   const previous = view;
+  if (previous && (next.id!==previous.id || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length)) {
+    intent?.clear();
+    if (dragCard!==null && (!next.hand.includes(dragCard) || next.turn!==previous.turn)) drag.cancel();
+  }
   if (!previous || next.id!==previous.id || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
   view = next;
   store();
@@ -270,9 +283,9 @@ function animate(from, card, lane, kind) {
     if (kind==='return' && document.contains(target)) trackEffect(target,[{filter:'brightness(1.7)'},{filter:'brightness(1)'}],{duration:motion()});
   },() => {});
 }
-async function perform(type, payload = {}, actor = human()) {
+async function perform(type, payload = {}, actor = human(), origin) {
   if (!view || view.result || busy || (!actor && type!=='pulse')) return;
-  const from = type==='place' ? $('hand').querySelector(`[data-card="${payload.card}"]`)?.getBoundingClientRect() : null;
+  const from = type==='place' ? origin ?? board.card(payload.card)?.getBoundingClientRect() : null;
   const oldTurn = view.turn;
   if (state && state.deadline!==null && state.deadline<=now()) { paintClock(); return; }
   feedback();
@@ -301,8 +314,9 @@ async function perform(type, payload = {}, actor = human()) {
         animate(from,payload.card,payload.lane,event.kind);
         audio.play(event.kind==='forward' ? 'place' : event.kind);
       }
-      if (!view.result && !cover) $('lanes').querySelector(`[data-lane="${payload.lane}"]`)?.focus();
+      if (!view.result && !cover) board.lane(payload.lane)?.focus({preventScroll:true});
     }
+    return true;
   } catch (error) {
     if (!signal.aborted) { feedback(error.message); audio.play('wrong'); }
     if (room && !signal.aborted) refresh?.();
@@ -315,33 +329,36 @@ function choose(card, focus = true) {
   render();
   if (focus) $('hand').querySelector(`[data-card="${card}"]`)?.focus();
 }
-function place(lane, card = selected) {
+function place(lane, card = selected, origin) {
   if (!Number.isInteger(card)) { feedback('손패에서 숫자 카드부터 고르세요.'); return; }
   if (!placement(view.tops,view.charge,card,lane,view.settings)) {
     feedback('이 카드와 줄에 적용된 배치 조건을 확인하세요.');
     audio.play('wrong');
     return;
   }
-  perform('place',{card,lane});
+  return perform('place',{card,lane},human(),origin);
 }
 on($('hand'),'click',event => {
   const card = event.target.closest('[data-card]');
   if (card) choose(Number(card.dataset.card));
 });
-on($('hand'),'dragstart',event => {
-  const card = event.target.closest('[data-card]');
-  if (card) event.dataTransfer.setData('text/plain',card.dataset.card);
-});
 on($('lanes'),'click',event => {
   const button = event.target.closest('[data-lane]');
   if (button) place(Number(button.dataset.lane));
 });
-on($('lanes'),'dragover',event => { if (event.target.closest('[data-lane]:not(:disabled)')) event.preventDefault(); });
-on($('lanes'),'drop',event => {
-  event.preventDefault();
-  const button = event.target.closest('[data-lane]:not(:disabled)');
-  if (button && view.hand.includes(Number(event.dataTransfer.getData('text/plain')))) place(Number(button.dataset.lane),Number(event.dataTransfer.getData('text/plain')));
+const drag = installDrag({hand:$('hand'),signal,duration:motion,
+  canPick:card => playing() && view.hand.includes(card),
+  canDrop:(card,lane) => playing() && view.hand.includes(card) && placement(view.tops,view.charge,card,lane,view.settings),
+  hover(card,lane) {
+    dragCard = card;
+    dragLane = lane;
+    highlight();
+    if (card===null) intent?.cancel();
+    else intent?.candidate(lane);
+  },
+  drop:(card,lane,origin) => place(lane,card,origin),
 });
+on(window,'pagehide',() => { stopEffects(); intent?.close(); intent = null; });
 on($('arena'),'keydown',event => {
   if (selected!==null && /^[1-9]$/.test(event.key) && view.own===view.seat && hasCapacity(view) && Number(event.key)<=view.settings.lines) {
     event.preventDefault();
@@ -453,6 +470,7 @@ function handleRoom(next) {
   if (next.game!==game) throw new Error('LIFELINE 방 코드를 확인하세요.');
   if (!next.match) return location.assign(lobbyURL());
   if (room && (room.id!==next.id || room.revision>next.revision)) return;
+  if (room?.matchId!==next.matchId || next.match.result) { intent?.close(); intent = null; }
   room = next;
   if (Number.isFinite(next.match.serverNow)) serverOffset = next.match.serverNow-now();
   connectReactions(next);
@@ -460,6 +478,7 @@ function handleRoom(next) {
   $('close-room').hidden = next.host!==next.viewer;
   $('leave-match').hidden = mode==='mock' || Boolean(next.match.result);
   accept(next.match);
+  if (mode==='mock' && !intent && !next.match.result) intent = mockPileIntent(next,() => view,board.preview);
 }
 async function update() {
   const next = await backend.snapshot(code,true);
@@ -485,6 +504,7 @@ async function online() {
       refresh = reconcile(() => backend.snapshot(code,true),handleRoom,failed,() => !signal.aborted);
       unwatch = backend.watch(room,refresh,status => {
         connected = status;
+        if (!status) { intent?.clear(); stopEffects(); }
         if (view && !view.result) render();
       },() => location.assign(lobbyURL()));
       const renew = () => { if (mode==='online' && connected && !document.hidden) perform('pulse'); };

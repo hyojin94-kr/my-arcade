@@ -196,3 +196,19 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 .lifeline-rules legend { padding-inline:.35rem; color:var(--ll-light); }
 .lifeline-rules [data-anchors] { margin-top:.75rem; }
 .lifeline-rules [data-rules-status]:empty { display:none; }
+
+.ll-lane { position:relative; }
+.ll-lane[data-over] { outline:2px solid #aee9c6; outline-offset:-2px; background:#a5f3be23; }
+.ll-lane[data-over][data-kind=return] { outline-color:#f3c079; }
+.ll-card { cursor:grab; touch-action:none; user-select:none; }
+.ll-card[data-dragging] { opacity:.16; }
+.ll-held-card { inset:0 auto auto 0; will-change:transform; z-index:18; }
+.ll-held-card .ll-face { box-shadow:0 2px #9a8058,0 14px 25px #0009; }
+.ll-intent {
+  --seat-tint:#e4bb79; position:absolute; width:min(62%,var(--pile-width)); top:22%; left:50%; opacity:.83;
+  transform:translateX(-52%) rotate(-8deg); pointer-events:none; outline:2px solid var(--seat-tint); outline-offset:1px;
+}
+.ll-intent[data-owner="1"] { --seat-tint:#8bd5c6; }
+.ll-intent[data-owner="2"] { --seat-tint:#daabbf; }
+.ll-intent[data-owner="3"] { --seat-tint:#a4bdeb; }
+.ll-intent[data-owner="4"] { --seat-tint:#c5d597; }
