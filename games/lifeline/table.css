@@ -17,7 +17,6 @@ body { background:radial-gradient(ellipse at 60% 7%,#233248,#101826 58%,#0c111b)
 .ll-hero::before { content:""; position:absolute; z-index:-1; inset:0; background:linear-gradient(90deg,#0c1221 5%,#0d1323f2 29%,#0d13237f 56%,transparent 80%); }
 .ll-hero-content { max-width:31rem; }
 .ll-hero-content h1 { font-size:clamp(2.75rem,7.8vw,6.3rem); line-height:.95; margin:.32em 0 .24em; letter-spacing:-.085em; }
-.ll-hero h1 span { display:block; color:#e3bd7b; font-size:.37em; letter-spacing:.19em; margin-block-start:.55em; }
 .ll-hero-content p:not(.ll-kicker) { margin-block:1em 1.5em; max-width:29rem; color:#e7d7c4; }
 .ll-home-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:1rem; margin-block-start:1rem; }
 .ll-panel { border:1px solid var(--ll-line); border-radius:12px; padding:clamp(12px,2.5vw,22px); background:linear-gradient(135deg,#1c293e,#151e2d); box-shadow:0 10px 24px #070a12a3; min-width:0; }
@@ -113,3 +112,10 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 [data-layout=portrait] .ll-play-grid { grid-template-columns:1fr; }
 @media (max-width:510px) { [data-layout=landscape] .ll-play-grid { grid-template-columns:1fr; } }
 @media (prefers-reduced-motion:reduce) { .ll-result.won { animation:none; } }
+
+.lifeline-rules > summary { cursor:pointer; color:var(--ll-light); }
+.lifeline-rules > div { margin-block-start:.85rem; }
+.lifeline-rules fieldset { min-width:0; margin:0; border:1px solid var(--ll-line); border-radius:8px; padding:.75rem; }
+.lifeline-rules legend { padding-inline:.35rem; color:var(--ll-light); }
+.lifeline-rules [data-anchors] { margin-top:.75rem; }
+.lifeline-rules [data-rules-status]:empty { display:none; }
