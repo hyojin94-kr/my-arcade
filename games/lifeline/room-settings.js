@@ -9,7 +9,7 @@ export function cleanSettings(payload) {
   const settings = readRules(rules,humans+npcs.length);
   return {
     humans,rules:settings,selectionSeconds:settings.timed ? settings.seconds : 0,
-    npcs:npcs.map(npc => ({name:cleanNickname(npc?.name),level:'npc'})),
+    npcs:npcs.map(npc => ({name:cleanNickname(typeof npc?.name==='string' ? npc.name : ''),level:'npc'})),
   };
 }
 

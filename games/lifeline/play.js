@@ -201,6 +201,7 @@ function render() {
   $('players').innerHTML = view.players.map((seat,i) => `<div class="ll-seat" aria-current="${i===view.seat}">
     <b>${html(seat.name)}</b><small>${seat.substitute ? 'NPC 대체 중' : seat.level==='human' ? '플레이어' : 'NPC'} · ${seat.count}장</small></div>`).join('');
   $('lanes').style.setProperty('--ll-columns',Math.min(3,rules.lines));
+  $('lanes').toggleAttribute('data-compact',rules.lines>3);
   $('lanes').innerHTML = table.map(({id,label:laneLabel,icon,anchor},index) => {
     const kind = playing && selected!==null ? placement(view.tops,view.charge,selected,index,rules) : null;
     return `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" ${kind && settings.assist ? `data-kind="${kind}"` : ''} ${playing ? '' : 'disabled'}>
@@ -277,8 +278,7 @@ async function perform(type, payload = {}, actor = human()) {
   if (!view || view.result || busy || (!actor && type!=='pulse')) return;
   const from = type==='place' ? $('hand').querySelector(`[data-card="${payload.card}"]`)?.getBoundingClientRect() : null;
   const oldTurn = view.turn;
-  const timedOut = state?.deadline!==null && state?.deadline<=now();
-  if (timedOut && state.players[state.seat].level==='human') { paintClock(); return; }
+  if (state && state.deadline!==null && state.deadline<=now()) { paintClock(); return; }
   feedback();
   try {
     if (room) {
@@ -414,7 +414,7 @@ function paintClock(active = true) {
   if (clock) clock.textContent = `남은 시간 ${seconds}초`;
   if (!active || seconds || busy) return;
   if (room) { if (connected || mode==='mock') perform('pulse'); return; }
-  if (state.players[state.seat].level!=='human' || !expireTurn(state,now())) return;
+  if (!expireTurn(state,now())) return;
   cover = !state.result && seats.filter(player => player.level==='human').length>1 && state.players[state.seat].level==='human';
   accept(projection(state,human()));
   if (!state.result) showDeal();

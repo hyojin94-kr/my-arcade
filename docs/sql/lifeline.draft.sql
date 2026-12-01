@@ -44,6 +44,10 @@ declare
   s jsonb := arcade_private.lifeline_defaults();
   key text;
   item record;
+  size integer;
+  total integer;
+  charge_possible boolean;
+  reverse_between_cards boolean;
 begin
   if jsonb_typeof(options) is distinct from 'object' then raise exception '규칙 설정을 확인하세요.'; end if;
   for key in select jsonb_object_keys(s) loop
@@ -71,7 +75,9 @@ begin
      exists (select 1 from jsonb_array_elements(s->'handSizes') h where not arcade_private.lifeline_integer(h,1,30)) then
     raise exception '인원별 초기 손패를 확인하세요.';
   end if;
-  if seats not between 1 and 5 or (s->'handSizes'->(seats-1))::integer*seats>(s->'last')::integer-(s->'first')::integer+1 then
+  size := (s->'handSizes'->(seats-1))::integer;
+  total := (s->'last')::integer-(s->'first')::integer+1;
+  if seats not between 1 and 5 or size*seats>total then
     raise exception '선택한 인원에게 나눠 줄 카드가 부족합니다.';
   end if;
   if s->>'refill' not in ('end','immediate','empty') or s->>'turnEnd' not in ('manual','automatic') or
@@ -81,6 +87,9 @@ begin
   if s->'unlimited'='false' and (s->'max')::integer<greatest((s->'min')::integer,(s->'emptyMin')::integer) then
     raise exception '최대 제출 수는 두 최소 제출 수 이상이어야 합니다.';
   end if;
+  if (s->'emptyMin')::integer>size or (s->>'refill'<>'immediate' and total<>seats*size and (s->'min')::integer>size) then
+    raise exception '최소 제출 수를 충족할 수 있도록 초기 손패 또는 보충 방식을 조정하세요.';
+  end if;
   if s->'charging'='true' and (s->'initialCharge')::integer>(s->'maxCharge')::integer then
     raise exception '초기 충전은 최대 충전 이하여야 합니다.';
   end if;
@@ -89,6 +98,24 @@ begin
     where arcade_private.lifeline_kind(s->'anchors',case when s->'charging'='true' then (s->'initialCharge')::integer else 0 end,n,lane,s) is not null) then
     raise exception '시작 배치가 가능한 카드가 없습니다.';
   end if;
+  charge_possible := s->'charging'='true' and ((s->'initialCharge')::integer>0 or s->>'chargeGain'<>'relay' or s->'relay'='true');
+  reverse_between_cards := s->'reverse'='true' and (s->'charging'='false' or s->'reverseCost'='false' or charge_possible)
+    and (s->>'reverseMode'='within' or (s->'reverseGap')::integer<total);
+  if exists (
+    with cards as materialized (select generate_series((s->'first')::integer,(s->'last')::integer) as card),
+    openings as materialized (
+      select lane,min(card) as low,max(card) as high from cards
+        cross join generate_series(0,(s->'lines')::integer-1) lane
+        where arcade_private.lifeline_kind(s->'anchors',charge_possible::integer,card,lane,s) is not null
+        group by lane
+    )
+    select 1 from cards where not exists(select 1 from openings where case
+      when s->'relay'='true' and lane=(s->'rises')::integer then
+        s->>'relayParity'<>'same' or (card-(s->'anchors'->lane)::integer)%2=0
+      when reverse_between_cards then true
+      when lane<(s->'rises')::integer then card>=low
+      else card<=high end)
+  ) then raise exception '어느 줄에도 배치할 수 없는 카드가 있습니다.'; end if;
   return s;
 end $$;
 
@@ -308,7 +335,9 @@ begin
     'substitute',coalesce((s->'leases'->>(p->>'id'))::bigint<=arcade_private.now_ms(),false)) order by i),'[]'),
     coalesce(max(i::integer-1) filter (where p->>'id'=viewer::text),-1)
   into players,own from jsonb_array_elements(s->'players') with ordinality as seats(p,i);
-  return (s - 'deck' - 'hands' - 'leases')||jsonb_build_object('players',players,
+  return jsonb_build_object('id',s->'id','version',s->'version','players',players,'seat',s->'seat','placed',s->'placed',
+    'turn',s->'turn','tops',s->'tops','charge',s->'charge','history',s->'history','signals',s->'signals',
+    'settings',s->'settings','result',s->'result','started',s->'started','ended',s->'ended','deadline',s->'deadline',
     'remaining',jsonb_array_length(s->'deck'),'own',own,'serverNow',arcade_private.now_ms(),
     'hand',case when own>=0 and (s->'leases'->>viewer::text)::bigint>arcade_private.now_ms() then s->'hands'->own else '[]' end);
 end $$;

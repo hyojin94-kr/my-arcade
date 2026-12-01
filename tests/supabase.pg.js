@@ -683,6 +683,8 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await assert.rejects(command('create',null,{game,rules:{last:4}}),/카드가 부족/);
   await assert.rejects(command('create',null,{game,rules:{lines:3.2}}),/숫자 범위/);
   await assert.rejects(command('create',null,{game,rules:{anchors:{}}}));
+  await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,reverse:false,anchors:[4]}}),/어느 줄에도/);
+  await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,refill:'end',min:4,max:4}}),/초기 손패/);
   const room = await command('create',null,{game,listed:true});
   await command('settings',room.code,{game,rules:{charging:false}});
   await assert.rejects(command('join',legacyCode,{game}),/없거나 만료/);
@@ -713,5 +715,29 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await assert.rejects(command('place',room.code,action),/상태가 바뀌었습니다/);
   await login(outsider);
   await assert.rejects(snapshot(room.code),/이 방에 참가/);
-  t.diagnostic('Lifeline SQL validated settings and JS parity, private hands/deck, scoped room and match IDs, versions, turn and host permissions.');
+  await login(host);
+  const mixed = await command('create',null,{game,humans:1,npcs:[{name:'NPC'}]});
+  await command('ready',mixed.code,{game,ready:true});
+  await command('start',mixed.code,{game});
+  const opening = (await snapshot(mixed.code)).match;
+  const mixedAction = {game,matchId:opening.id,version:opening.version};
+  await command('place',mixed.code,{...mixedAction,card:Math.min(...opening.hand),lane:0});
+  await command('end',mixed.code,{...mixedAction,version:opening.version+1});
+  const afterBot = (await snapshot(mixed.code)).match;
+  assert.equal(afterBot.turn,3);
+  assert.equal(afterBot.players[1].level,'npc');
+  assert.equal(afterBot.history.at(-1).seat,1);
+  assert.equal((await command('pulse',mixed.code,mixedAction)).match.version,afterBot.version);
+
+  const short = await command('create',null,{game,humans:1,
+    rules:{...custom,last:0,handSizes:[1,1,1,1,1],min:1,timed:false}});
+  await command('ready',short.code,{game,ready:true});
+  await command('start',short.code,{game});
+  const final = (await snapshot(short.code)).match;
+  await command('place',short.code,{game,matchId:final.id,version:final.version,card:0,lane:0});
+  const finished = await snapshot(short.code);
+  assert.equal(finished.status,'finished');
+  assert.equal(finished.match.result,'cleared');
+  assert.equal((await command('rematch',short.code,{game})).status,'waiting');
+  t.diagnostic('Lifeline SQL validated settings and JS parity, private hands/deck, scoped room and match IDs, versions, turn and host permissions, NPC turns and rematch.');
 }

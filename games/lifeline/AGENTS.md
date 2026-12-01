@@ -1,7 +1,7 @@
 # LIFELINE
 
-- 독자적인 협력 숫자 카드게임이다. 카탈로그 ID는 `lifeline`이다.
-- `rules.js`는 순수 규칙과 정보 투영, `npc.js`는 투영 기반 자동 판단을 맡는다. 다른 게임에서 import하지 않는다.
-- `lobby-options.js`와 `mock-room.js`는 ARCADE CORE의 어댑터다. 실서버 판정은 `docs/sql/lifeline.draft.sql`에서 검토한다.
-- 출시는 카탈로그의 `testing` 상태와 독립 방 링크로 검증한다. 운영 DB와 Pages 적용은 별도 승인 범위다.
-- 게임의 판정, 테스트 명령과 배포 절차는 [게임 문서](../../docs/lifeline-progress.md)에 있다.
+- MY ARCADE의 1–5인 협력 숫자 카드게임이다. 카탈로그 ID와 로컬 저장 키에는 `lifeline`을 사용한다.
+- `settings.js`는 방별 규칙의 기본값과 유효성 검증을 관리한다. `rules.js`는 순수 경기 전이와 정보 투영을 담당한다. `npc.js`에는 자기 손패와 공개 정보로 동작하는 단일 전략이 있다.
+- `rule-form.js`는 로컬 시작 화면과 대기실에서 사용하는 편집기와 프리셋을 제공한다. `lobby-options.js`와 `mock-room.js`는 ARCADE CORE 어댑터다. 다른 게임에서 직접 import하지 않는다.
+- 검토용 온라인 판정은 [LIFELINE SQL](../../docs/sql/lifeline.draft.sql)에 있다. 카탈로그 `testing`과 직접 방 링크로 검증한다.
+- 테스트와 재개 절차는 [진행 문서](../../docs/lifeline-progress.md)에 있다.

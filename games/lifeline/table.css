@@ -124,3 +124,8 @@ dialog.ll-panel::backdrop { background:#05080dbb; }
 .ll-card[data-card], .ll-ghost { padding-inline:.12em; }
 .ll-card.ll-wide, .ll-ghost.ll-wide { font-size:clamp(1.05rem,2.7vw,1.7rem); }
 .ll-lane .ll-value.ll-wide { font-size:clamp(1.45rem,4.5vw,3.6rem); }
+
+.ll-lanes[data-compact] .ll-lane { min-height:clamp(86px,13vw,146px); gap:.15rem; }
+.ll-lanes[data-compact] .ll-value { font-size:clamp(1.55rem,4.4vw,3.7rem); }
+.ll-lanes[data-compact] .ll-symbol { font-size:.95rem; }
+[data-layout=landscape] .ll-lanes[data-compact] .ll-lane { min-height:clamp(64px,19vh,102px); }

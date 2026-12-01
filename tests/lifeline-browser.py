@@ -68,6 +68,18 @@ with sync_playwright() as runner:
     expect(local.locator('#result-title')).to_have_text('모든 연결 완성')
     expect(local.locator('#result-detail')).to_contain_text('4/4장 제출')
 
+    timed = watch(browser.new_page())
+    timed.clock.install()
+    timed.goto(urljoin(arcade,'games/lifeline/'))
+    timed.get_by_text('커스텀 규칙과 프리셋',exact=True).click()
+    timed.locator('[data-rule=timed]').check()
+    timed.locator('[data-rule=seconds]').fill('5')
+    timed.get_by_role('button',name='게임 시작').click()
+    expect(timed.locator('#deadline')).to_be_visible()
+    timed.clock.fast_forward(5500)
+    expect(timed.locator('#turn-title')).to_contain_text('2턴')
+    expect(timed.locator('#metrics')).to_contain_text('1/72')
+
     mobile = watch(browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True))
     mobile.goto(urljoin(arcade, 'games/lifeline/'))
     mobile.locator('#total').select_option('2')
@@ -82,6 +94,25 @@ with sync_playwright() as runner:
         mobile.wait_for_function(f'window.innerWidth === {width}')
         assert mobile.evaluate('document.documentElement.scrollWidth === innerWidth')
     mobile.wait_for_function('document.querySelector(".ll-table").getBoundingClientRect().right < document.querySelector(".ll-hand-panel").getBoundingClientRect().left')
+
+    handoff = watch(browser.new_page())
+    handoff.goto(urljoin(arcade,'games/lifeline/'))
+    handoff.locator('#total').select_option('2')
+    handoff.locator('#humans').select_option('2')
+    handoff.get_by_text('커스텀 규칙과 프리셋',exact=True).click()
+    for key, value in {'lines':'9','rises':'4','falls':'4'}.items():
+        handoff.locator(f'[data-rule={key}]').fill(value)
+    handoff.get_by_role('button', name='게임 시작').click()
+    expect(handoff.locator('.ll-lane')).to_have_count(9)
+    expect(handoff.locator('#hand button')).to_have_count(0)
+    handoff.locator('#reveal').click()
+    handoff.locator('#hand button').first.click()
+    handoff.keyboard.press('9')
+    handoff.locator('#end-turn').click()
+    expect(handoff.locator('#handoff')).to_be_visible()
+    expect(handoff.locator('#hand button')).to_have_count(0)
+    handoff.locator('#reveal').click()
+    expect(handoff.locator('#hand button')).to_have_count(5)
 
     context = browser.new_context()
     host = watch(context.new_page())
@@ -119,4 +150,4 @@ with sync_playwright() as runner:
     browser.close()
     assert not errors, errors
 
-print('Lifeline Chromium desktop, touch portrait/landscape, NPC, presets, save/resume and two-tab Mock passed.')
+print('Lifeline Chromium desktop, touch portrait/landscape, NPC, timed turns, presets, save/resume and two-tab Mock passed.')

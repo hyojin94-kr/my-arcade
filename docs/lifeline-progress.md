@@ -1,19 +1,48 @@
 # LIFELINE 개발 진행
 
-- 기준 main `2dda5d355cba0801abd6c6a9a0bba3a088846b1a`
-- 재사용 소스 `479728c07a76963c76e9f40280702815da4e26c7` ([Draft PR #2](https://github.com/hyojin94-kr/my-arcade/pull/2))
-- 개발 브랜치 `feature/lifeline`
-- 최신 커밋은 `git log -1 --oneline feature/lifeline`로 확인한다. 원격 기준은 `git ls-remote origin refs/heads/feature/lifeline`로 확인한다.
+- 기준 `main`은 `2dda5d355cba0801abd6c6a9a0bba3a088846b1a`다.
+- 재사용 기준은 `479728c07a76963c76e9f40280702815da4e26c7`다. [연결선 Draft PR #2](https://github.com/hyojin94-kr/my-arcade/pull/2)
+- 개발 브랜치는 `feature/lifeline`이다. 최신 커밋은 `git log -1 --oneline feature/lifeline` 또는 [원격 브랜치](https://github.com/hyojin94-kr/my-arcade/tree/feature/lifeline)에서 확인한다.
+- [LIFELINE Draft PR #3](https://github.com/hyojin94-kr/my-arcade/pull/3)은 검토용이다.
 
-| 단계 | 상태 | 검증 |
-| --- | --- | --- |
-| 기존 자산 재사용 및 독립 모듈 | 완료 | main과 원본 브랜치 SHA 확인, JS 회귀 실행 |
-| 규칙 엔진 | 완료 | `node --test tests/lifeline.test.js` 3개 통과 |
-| 설정 UI 및 프리셋 | 완료 | Chromium에서 검증 오류, 저장, 새로고침 후 불러오기 및 기본값 복원 확인 |
-| 로컬 플레이와 단일 NPC | 완료 | Chromium에서 완료, 복구, 터치와 NPC 턴 검증
-| 공통 대기실과 Mock | 완료 | Chromium 두 탭에서 방 생성, 참가, 방장 설정, 준비, 턴 공유, 재접속 검증 |
-| 검토용 서버 SQL | 완료 | PGlite에서 규칙·타이머·NPC 판정 일치, 세션별 손패, 방·경기·버전 검증 |
+| 단계 | 커밋 또는 검증 |
+| --- | --- |
+| 기존 개발 자산 재사용 및 독립 모듈 | `12a5fab` |
+| 가변 규칙 엔진 | `ba68bf9` |
+| 커스텀 규칙 편집기와 프리셋 | `b5fb08f` |
+| 로컬 플레이와 단일 NPC | `f7861be` |
+| ARCADE CORE 대기실과 Mock | `0f2fd08` |
+| 검토용 서버 SQL | `b06cca9` |
+| 최종 검증과 마무리 | JavaScript 45개, PostgreSQL 운영 마이그레이션 및 두 후보 조합, LIFELINE과 기존 젝스님트 Chromium 검증 통과 |
 
-기존 카드, 테이블, 반응형 CSS, 배치 입력, 합성음, 로컬 저장 및 공통 대기실 어댑터를 가져왔다. `lifeline`이라는 카탈로그 ID와 독립 로컬 저장 키를 사용한다. JS 규칙 엔진은 가변 카드, 줄, 턴과 특수 규칙을 지원한다. 로컬 시작 화면과 실제 경기에서 규칙을 읽고, NPC는 자기 손패와 공개 투영만으로 배치한다. 공통 대기실에서 방장이 설정을 저장하고 참가자가 현재 규칙을 볼 수 있다. 검토용 서버 SQL `docs/sql/lifeline.draft.sql`은 Draft PR #2의 SQL 방·리스·정보 투영과 호환 RPC를 재사용한다. `node tests/supabase.pg.js --lifeline-draft --core-draft`가 통과했다. 운영 마이그레이션 적용과 Pages 배포는 개발 범위 밖이다.
+## 동작 범위
 
-재개 시 저장소를 열고 `git fetch origin` 후 `git switch feature/lifeline`을 실행한다. 원격만 존재하면 `git switch --track origin/feature/lifeline`을 사용한다. `npm ci`와 `npm test` 후 `npm run dev`로 `/games/lifeline/`을 연다. 다음 작업은 최종 회귀 검증과 재개 절차를 정리하는 것이다.
+연결선의 카드 디자인, 펠트 테이블, 배치 효과, 터치·드래그·키보드 입력, 반응형 레이아웃, 합성음과 저장·복구를 재사용했다. 카탈로그 ID와 저장 키는 `lifeline`이다. 1–5인 로컬 플레이, 기기를 넘길 때 손패 가림, NPC 혼합 좌석, 팀 결과와 마지막 턴 다시보기를 지원한다. NPC는 자기 손패와 공개 정보만 사용한다.
+
+방장은 카드 범위, 인원별 초기 손패, 보충 시점, 1–9개 줄의 개수·방향·시작 수, 역방향의 정확/범위 조건, 교차의 홀짝과 간격, 턴당 제출 수와 종료 조건, 공용 충전, 협력 신호, 제한시간을 바꿀 수 있다. 로컬과 대기실에서 이름 있는 프리셋을 저장하거나 불러오고 기본값을 복원할 수 있다. 방 참가자는 현재 규칙을 볼 수 있고 경기 시작 후에는 규칙이 고정된다. 검증기는 카드 부족, 좌석과 손패의 충돌, 시작 배치 불가, 어떤 줄에도 도달할 수 없는 카드 범위를 거부한다. 임의로 섞인 손패와 경기 중 선택에 따라 팀이 막힐 수 있다.
+
+[검토 SQL](sql/lifeline.draft.sql)은 기존 방·리스·정보 투영을 활용한다. PGlite의 실제 PostgreSQL 엔진으로 JS와 같은 판정, 타이머 만료, NPC, 재대결, 방장·좌석 권한, 버전·방·경기 격리와 손패 보호를 검증했다. Mock은 같은 브라우저의 여러 탭에서 동기화되며 전체 상태는 테스트용 브라우저 저장소에 있다.
+
+## 검증과 재개
+
+- Chromium에서 기본 시작·결과, 규칙 변경, 프리셋, 저장 복구, 키보드·드래그·터치, 모바일 세로·가로, 두 사람의 손패 가림, NPC와 제한시간을 확인했다.
+- Mock 두 탭에서 방 생성·참가·방장 설정·준비·게임 시작·턴 공유·새로고침 후 복구를 확인했다. 방 갱신으로 열어 둔 규칙 안내가 접히던 문제는 공개 안내와 방장 편집기의 열림 상태를 같은 방에서 유지하도록 수정했다.
+- 기존 젝스님트의 JavaScript, Chromium 공통 흐름, PostgreSQL 배포 마이그레이션이 통과했다. LIFELINE 후보와 공통 다중 게임 후보를 함께 적용한 임시 DB에서도 기존 젝스님트 검증이 통과했다.
+- 남은 온라인 단계는 격리된 Supabase 프로젝트에서 실제 Auth·Realtime과 다중 세션 재접속을 확인하는 것이다. 운영 적용은 별도 검토·승인 이후 단계다.
+
+새 Codex 채팅에서 `hyojin94-kr/my-arcade`를 열고 `git fetch origin`을 실행한다. 이미 로컬 브랜치가 있으면 `git switch feature/lifeline`, 원격만 있으면 `git switch --track origin/feature/lifeline`을 사용한다. 아래 명령으로 재검증하고 직접 진입점 `/games/lifeline/` 또는 Mock `/lobby.html?game=lifeline&mode=mock`을 연다.
+
+```sh
+npm ci
+npm test
+npm run test:sql
+node tests/supabase.pg.js --lifeline-draft --core-draft
+npm run dev -- --port 3000
+```
+
+개발 서버가 실행 중인 상태에서 Chromium 흐름을 확인한다. Pages 하위 경로를 재현하려면 저장소의 상위 디렉터리를 HTTP로 열고 URL에 `/my-arcade/`를 붙인다.
+
+```sh
+python3 tests/lifeline-browser.py http://127.0.0.1:3000/
+npm run test:browser -- http://127.0.0.1:3000/ --check-core
+```

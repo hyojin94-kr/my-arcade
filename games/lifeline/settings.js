@@ -49,16 +49,36 @@ export function readRules(options = {}, players = 1) {
     && integer(reverseGap,1,2000) && choices(relayParity,'different','same','any') && integer(relayGap,1,2000),'줄의 배치 조건을 확인하세요.');
   requireRule(integer(min,1,30) && integer(max,1,30) && integer(emptyMin,1,30) && (unlimited || max>=Math.max(min,emptyMin)),
     '최대 제출 수는 두 최소 제출 수 이상이어야 합니다.');
+  const handSize = handSizes[players-1];
+  requireRule(emptyMin<=handSize && (refill==='immediate' || cardCount(rules)===players*handSize || min<=handSize),
+    '최소 제출 수를 충족할 수 있도록 초기 손패 또는 보충 방식을 조정하세요.');
   requireRule(integer(maxCharge,1,30) && integer(initialCharge,0,30) && (!charging || initialCharge<=maxCharge)
     && choices(chargeGain,'relay','forward','any'),'초기 충전은 최대 충전 이하여야 합니다.');
   requireRule(integer(signalLimit,1,20) && integer(seconds,5,600),'신호는 1–20회, 제한시간은 5–600초로 입력하세요.');
   rules.handSizes = [...handSizes];
   rules.anchors = [...anchors];
-  const lanes = lanesFor(rules);
-  const anyOpening = Array.from({length:cardCount(rules)},(_,i) => first+i).some(card =>
-    lanes.some((_,lane) => placement(anchors,charging ? initialCharge : 0,card,lane,rules)));
-  requireRule(anyOpening,'시작 배치가 가능한 카드가 없습니다. 줄의 시작 수와 배치 조건을 확인하세요.');
+  const cards = Array.from({length:cardCount(rules)},(_,i) => first+i);
+  requireRule(cards.some(card => anchors.some((_,lane) => placement(anchors,charging ? initialCharge : 0,card,lane,rules))),
+    '시작 배치가 가능한 카드가 없습니다. 줄의 시작 수와 배치 조건을 확인하세요.');
+  checkLineCoverage(rules,cards);
   return rules;
+}
+
+function checkLineCoverage(rules,cards) {
+  const {anchors,charging,initialCharge,reverse,reverseCost,chargeGain,relay,reverseMode,reverseGap,relayParity} = rules;
+  const chargePossible = charging && (initialCharge>0 || chargeGain!=='relay' || relay);
+  const canReverse = reverse && (!charging || !reverseCost || chargePossible);
+  const canReverseAmongCards = canReverse && (reverseMode==='within' || reverseGap<cards.length);
+  const reachable = lineTypes(rules).map((type,lane) => {
+    const openings = cards.filter(card => placement(anchors,chargePossible ? 1 : 0,card,lane,rules));
+    if (!openings.length) return () => false;
+    if (type==='relay') return card => relayParity!=='same' || (card-anchors[lane])%2===0;
+    if (canReverseAmongCards) return () => true;
+    return type==='rise' ? card => card>=openings[0] : card => card<=openings.at(-1);
+  });
+  // Count what a line could reach through legal steps, independent of the random deal.
+  requireRule(cards.every(card => reachable.some(allows => allows(card))),
+    '어느 줄에도 배치할 수 없는 카드가 있습니다. 카드 범위 또는 줄의 시작 수를 조정하세요.');
 }
 
 export function placement(tops, charge, card, lane, rules = DEFAULT_RULES) {

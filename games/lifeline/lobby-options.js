@@ -43,4 +43,7 @@ export function mountCreate(container) {
 export const mountSettings = (container,settings,draft,count,changed) => seatForm(container,draft??settings,count,changed);
 export const ruleSummary = settings => summarizeRules(settings.rules ?? DEFAULT_RULES);
 export const directoryFields = settings => ({selectionSeconds:settings.selectionSeconds});
-export const directorySummary = ({selectionSeconds}) => selectionSeconds ? `턴 제한 ${selectionSeconds}초` : '시간 제한 없음';
+export const directorySummary = ({selectionSeconds,clockMode}) => {
+  if (selectionSeconds) return `턴 제한 ${selectionSeconds}초`;
+  return clockMode==='timer' ? '턴 제한 사용' : '시간 제한 없음';
+};

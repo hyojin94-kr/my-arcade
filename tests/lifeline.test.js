@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyAction,auditState,canEnd,expireTurn,newMatch,placement,projection} from '../games/lifeline/rules.js';
 import {DEFAULT_RULES,readRules} from '../games/lifeline/settings.js';
+import {automatedAction} from '../games/lifeline/npc.js';
 
 const player = {id:'a',name:'A'};
 const ordered = () => 0.999;
@@ -28,6 +29,10 @@ test('Lifeline validates inconsistent room rules and applies independent placeme
   assert.throws(() => readRules({min:4}),/최대/);
   assert.throws(() => readRules({last:4},2),/부족/);
   assert.throws(() => readRules({...ascending,anchors:[20],reverse:false}),/시작 배치/);
+  assert.throws(() => readRules({...ascending,anchors:[3],reverse:false}),/어느 줄에도/);
+  assert.throws(() => readRules({...ascending,min:3}),/초기 손패/);
+  assert.doesNotThrow(() => readRules({...ascending,anchors:[3],reverseMode:'exact',reverseGap:3}));
+  assert.throws(() => readRules({...ascending,rises:0,relay:true,anchors:[2],relayParity:'same'}),/어느 줄에도/);
   const tops = [20,36,60];
   assert.equal(placement(tops,0,16,0,DEFAULT_RULES),null);
   const custom = readRules({charging:false,reverseMode:'exact',reverseGap:4,rise:'inclusive',relayParity:'same'});
@@ -57,4 +62,24 @@ test('Lifeline automatic turns, immediate draw, deck-empty minimum and timeout c
   const bad = structuredClone(state);
   bad.deck.push(3);
   assert.equal(auditState(bad),false);
+});
+
+
+test('one NPC satisfies a two-card minimum with its own hand and returns play to a human',() => {
+  const npc = {id:'npc-0',name:'NPC',level:'npc'};
+  const settings = {min:2,max:2,emptyMin:2,turnEnd:'automatic'};
+  const state = newMatch('mixed',[player,npc,{id:'c',name:'C'},{id:'d',name:'D'},{id:'e',name:'E'}],settings,ordered);
+  send(state,'place',{card:69,lane:0});
+  send(state,'place',{card:70,lane:0});
+  for (let i=0;i<2;i++) {
+    const view = projection(state,npc.id);
+    const move = automatedAction(view);
+    assert.equal(move.type,'place');
+    assert.ok(view.hand.includes(move.card));
+    assert.ok(placement(view.tops,view.charge,move.card,move.lane,view.settings));
+    applyAction(state,npc.id,move);
+  }
+  assert.equal(state.seat,2);
+  assert.equal(state.history.filter(event => event.seat===1).length,2);
+  assert.ok(auditState(state));
 });
