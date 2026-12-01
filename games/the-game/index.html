@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101826">
+<title>연결선 DELUXE · MY ARCADE</title>
+<link rel="stylesheet" href="../../shared/arcade.css">
+<link rel="stylesheet" href="./table.css">
+<script type="module" src="./play.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="shell header-inner">
+    <a class="brand" href="../../" aria-label="MY ARCADE 홈"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
+    <nav aria-label="게임 메뉴">
+      <a href="./?tutorial=1">튜토리얼</a>
+      <button type="button" class="button secondary" id="open-tools">설정</button>
+    </nav>
+  </div>
+</header>
+<main class="shell ll-shell">
+  <p id="feedback" class="ll-feedback" role="status" aria-live="polite"></p>
+  <div id="home">
+    <section class="ll-hero" aria-labelledby="title">
+      <div class="ll-hero-content">
+        <p class="ll-kicker">1–5인 협력 카드게임</p>
+        <h1 id="title">연결선 <span>DELUXE</span></h1>
+        <p>세 줄에 숫자를 이어 팀의 카드 72장을 모두 비우세요. 교차 줄에서 얻은 충전은 막힌 길을 다시 엽니다.</p>
+        <div class="actions">
+          <a class="button primary" href="#setup-title">게임 설정</a>
+          <a class="button secondary" href="./?tutorial=1">배워보기</a>
+        </div>
+      </div>
+    </section>
+    <div class="ll-home-grid">
+      <form id="setup" class="ll-panel stack" aria-labelledby="setup-title">
+        <h2 id="setup-title" tabindex="-1">게임 설정</h2>
+        <div class="ll-options">
+          <label class="field">전체 좌석<select id="total"></select></label>
+          <label class="field">실제 플레이어<select id="humans"></select></label>
+        </div>
+        <div id="seat-fields" class="ll-options"></div>
+        <label class="field">하우스룰 · 턴 제한시간<select id="clock"></select></label>
+        <div class="actions">
+          <button class="button primary" type="submit">게임 시작</button>
+          <button class="button secondary" id="resume" type="button" hidden>이어서 하기</button>
+        </div>
+      </form>
+      <aside class="ll-panel stack" aria-label="다른 플레이 방법과 기록">
+        <h2>함께 플레이</h2>
+        <a class="button secondary" href="../../lobby.html?game=the-game&amp;mode=mock">두 탭으로 플레이 · Mock</a>
+        <a class="button secondary" id="online-preview" href="../../lobby.html?game=the-game&amp;mode=online" hidden>온라인 개발 테스트</a>
+        <p class="muted">온라인 플레이는 출시 검증 중입니다.</p>
+        <h2>팀 기록</h2>
+        <div id="records"></div>
+      </aside>
+    </div>
+  </div>
+  <section id="tutorial" class="ll-panel ll-tutorial stack" hidden aria-labelledby="lesson-title">
+    <a href="./">← 연결선 시작 화면</a>
+    <p class="ll-kicker" id="lesson-count"></p>
+    <h1 id="lesson-title"></h1>
+    <p id="lesson-copy"></p>
+    <div id="lesson-choices" class="actions"></div>
+    <div class="actions">
+      <button class="button secondary" id="lesson-back" type="button">이전</button>
+      <button class="button primary" id="lesson-next" type="button">다음</button>
+      <a class="button primary" id="lesson-start" href="./" hidden>게임 설정으로</a>
+    </div>
+  </section>
+  <section id="arena" hidden aria-label="연결선 테이블">
+    <div class="ll-rail">
+      <div><p class="ll-kicker">연결선 DELUXE</p><h1 id="turn-title">테이블</h1></div>
+      <div class="ll-scoreboard" id="metrics"></div>
+    </div>
+    <div id="players" class="ll-players" aria-label="참가자"></div>
+    <div class="ll-play-grid">
+      <div class="ll-table">
+        <div id="lanes" class="ll-lanes" aria-label="배치 줄"></div>
+        <div id="last-event" class="ll-last"></div>
+      </div>
+      <section class="ll-panel ll-hand-panel" aria-labelledby="hand-title">
+        <div class="ll-section-head"><h2 id="hand-title">손패</h2><span id="turn-progress"></span></div>
+        <div id="hand" class="ll-hand"></div>
+        <div id="handoff" class="ll-handoff" hidden>
+          <p id="handoff-label"></p><button id="reveal" class="button primary" type="button">내 손패 보기</button>
+        </div>
+        <div class="actions" id="turn-actions">
+          <button type="button" id="end-turn" class="button primary">턴 종료</button>
+          <button type="button" id="hint" class="button secondary">힌트</button>
+          <button type="button" id="open-signals" class="button secondary">협력 신호</button>
+        </div>
+        <p id="connection-status" class="ll-last" aria-live="polite"></p>
+        <p id="reactions" class="ll-last" aria-live="polite" hidden></p>
+        <p id="messages" class="ll-last" aria-live="polite"></p>
+      </section>
+    </div>
+    <details class="ll-panel ll-history"><summary>진행 기록</summary><ol id="history"></ol></details>
+  </section>
+  <section id="result" class="ll-panel ll-result stack" hidden>
+    <p class="ll-kicker">연결선 팀 결과</p>
+    <h1 id="result-title"></h1>
+    <p id="result-detail"></p>
+    <div id="team-result" class="ll-team-result"></div>
+    <details><summary>마지막 턴 다시보기</summary>
+      <div id="replay-tops" class="ll-team-result"></div>
+      <div class="actions"><button type="button" id="replay-prev" class="button secondary">이전 배치</button>
+        <button type="button" id="replay-next" class="button secondary">다음 배치</button></div>
+      <ol id="replay"></ol>
+    </details>
+    <div class="actions">
+      <button id="rematch" class="button primary" type="button">다시 플레이</button>
+      <a id="result-back" class="button secondary" href="./">게임 설정</a>
+    </div>
+  </section>
+</main>
+<dialog id="tools" class="ll-panel" aria-labelledby="tools-title">
+  <div class="ll-section-head"><h2 id="tools-title">환경설정</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
+  <div class="stack">
+    <label class="field">화면 모드<select id="layout-mode"></select></label>
+    <button type="button" class="button secondary" id="enter-fullscreen" hidden>전체화면</button>
+    <span id="landscape-hint" hidden>기기를 가로로 돌려 주세요.</span>
+    <label class="field">연출 속도<select id="motion"><option value="slow">차분하게</option><option value="normal">기본</option><option value="fast">빠르게</option><option value="instant">즉시</option></select></label>
+    <label class="field">효과음 음량<input id="volume" type="range" min="0" max="100" step="5"></label>
+    <label><input id="sound" type="checkbox"> 효과음</label>
+    <label><input id="assist" type="checkbox"> 배치 가능 줄 강조</label>
+    <label><input id="hints" type="checkbox"> 힌트 표시</label>
+    <label><input id="contrast" type="checkbox"> 높은 대비</label>
+    <div class="actions">
+      <a class="button secondary" id="room-back" href="./" hidden>대기실로</a>
+      <button type="button" class="button secondary" id="leave-match" hidden>경기 나가기</button>
+      <button type="button" class="button secondary" id="close-room" hidden>방 폐쇄</button>
+      <button type="button" class="button secondary" id="home-back">시작 화면</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="signal-dialog" class="ll-panel" aria-labelledby="signal-title">
+  <div class="ll-section-head"><h2 id="signal-title">협력 신호</h2><form method="dialog"><button class="button secondary">닫기</button></form></div>
+  <p class="muted">카드 숫자 없이 줄에 대한 요청을 전하세요.</p>
+  <div id="signal-options" class="stack"></div>
+  <div id="emoji-actions" class="actions" aria-label="감정표현" hidden></div>
+</dialog>
+</body>
+</html>
