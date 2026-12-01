@@ -41,6 +41,7 @@ test('PostgreSQL migrations enforce membership, card privacy and authoritative r
     }
     if (withLifelineDraft) {
       await db.exec(await readFile(new URL('../docs/sql/lifeline.draft.sql',import.meta.url),'utf8'));
+      await db.exec(await readFile(new URL('../docs/sql/lifeline-release/20261201001000_lifeline_intent.sql',import.meta.url),'utf8'));
     }
     for (const id of users) await db.query('insert into auth.users values ($1)', [id]);
 
@@ -679,6 +680,9 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await login(null);
   await assert.rejects(command('create',null,{game}),/permission denied/);
   await login(host);
+  await assert.rejects(command('create',null,{game}),/신규 온라인 방/);
+  await db.exec("reset role; delete from arcade_private.creation_blocks where scope='lifeline'");
+  await login(host);
   await assert.rejects(command('create',null,{game,rules:{lines:4}}),/합이 전체 줄 수/);
   await assert.rejects(command('create',null,{game,rules:{last:4}}),/카드가 부족/);
   await assert.rejects(command('create',null,{game,rules:{lines:3.2}}),/숫자 범위/);
@@ -704,17 +708,37 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await assert.rejects(db.exec('select arcade_private.lifeline_defaults()'),/permission denied/);
   await assert.rejects(command('settings',room.code,{game,rules:custom}),/대기 중인/);
   const action = {game,matchId:hostView.id,version:hostView.version,card:hostView.hand[0],lane:0};
+  const intentTopic = `arcade-lifeline-intent:${room.id}:${hostView.id}`;
+  const gate = (turn = hostView.turn,version = hostView.version,lane = 0,match = hostView.id) =>
+    json('select public.arcade_lifeline_intent($1,$2,$3,$4,$5) as result',[room.id,match,turn,version,lane]);
+  const canReceive = () => json('select public.arcade_lifeline_intent_access($1) as result',[intentTopic]);
+  assert.deepEqual(await gate(),{roomId:room.id,matchId:hostView.id,playerId:host,turn:1,version:hostView.version,lane:0});
+  assert.equal(await gate(99),null);
+  assert.equal(await gate(1,hostView.version+1),null);
+  assert.equal(await gate(1,hostView.version,8),null);
+  assert.equal(await gate(1,hostView.version,0,match),null);
+  assert.equal(await canReceive(),true);
+  await db.query("select set_config('realtime.topic',$1,false)",[intentTopic]);
+  await assert.rejects(db.exec("insert into realtime.messages values ('broadcast')"),/row-level security/);
+
   await login(guest);
   const guestView = (await snapshot(room.code)).match;
+  assert.equal(await canReceive(),true);
+  assert.equal(await gate(),null);
   assert.equal(guestView.hand.length,5);
   assert.ok(guestView.hand.every(card => !hostView.hand.includes(card)));
   await assert.rejects(command('place',room.code,action),/현재 차례/);
   await login(host);
   await assert.rejects(command('place',room.code,{...action,matchId:match}),/진행 중인 경기/);
-  await command('place',room.code,action);
+  const placed = await command('place',room.code,action);
+  assert.equal(placed.match.version,hostView.version+1);
+  assert.equal(placed.match.history.at(-1).card,action.card);
+  assert.ok(!('deck' in placed.match || 'hands' in placed.match));
   await assert.rejects(command('place',room.code,action),/상태가 바뀌었습니다/);
   await login(outsider);
   await assert.rejects(snapshot(room.code),/이 방에 참가/);
+  assert.equal(await canReceive(),false);
+  assert.equal(await gate(),null);
   await login(host);
   const mixed = await command('create',null,{game,humans:1,npcs:[{name:'NPC'}]});
   await command('ready',mixed.code,{game,ready:true});
@@ -728,6 +752,22 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   assert.equal(afterBot.players[1].level,'npc');
   assert.equal(afterBot.history.at(-1).seat,1);
   assert.equal((await command('pulse',mixed.code,mixedAction)).match.version,afterBot.version);
+
+  await command('end',room.code,{game,matchId:placed.match.id,version:placed.match.version});
+  await login(guest);
+  const beforeWithdraw = (await snapshot(room.code)).match;
+  await command('withdraw',room.code,{game,matchId:beforeWithdraw.id});
+  const afterWithdraw = (await snapshot(room.code)).match;
+  assert.equal(afterWithdraw.players[1].substitute,true);
+  assert.equal(afterWithdraw.hand.length,0);
+  assert.ok(afterWithdraw.history.some(move => move.seat===1));
+  const recovered = (await command('pulse',room.code,{game,matchId:beforeWithdraw.id})).match;
+  assert.equal(recovered.players[1].substitute,false);
+  assert.equal(recovered.hand.length,5);
+  await login(host);
+  await command('close',room.code,{game,confirmation:room.code});
+  assert.equal(await canReceive(),false);
+  await assert.rejects(snapshot(room.code),{code:'PT410'});
 
   const short = await command('create',null,{game,humans:1,
     rules:{...custom,last:0,handSizes:[1,1,1,1,1],min:1,timed:false}});

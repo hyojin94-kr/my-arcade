@@ -100,3 +100,9 @@ Phase 1의 시작점은 `e8bfcd05ac7972f3f9aac50798f639231a83db39`다. 같은 �
 JavaScript 47개, 기존 LIFELINE 브라우저, Phase 1 및 Phase 2 브라우저, 젝스님트 `--check-core`, 임시 PostgreSQL의 공통·LIFELINE 후보 SQL 조합을 검증했다. 기준 Phase 1의 저장 경기·프리셋을 복구했고, PC와 모바일 세로·가로의 화면을 비교했다. [전후 비교와 Phase 2 실제 플레이 캡처](lifeline/phase-2/screens.md)
 
 `git fetch origin`과 `git switch feature/lifeline` 후 `npm run dev`를 실행한다. `/games/lifeline/`로 진입하거나 `python3 tests/lifeline-phase2.py http://127.0.0.1:3000/`으로 검증한다. `--screenshots <경로>`를 추가하면 WebP 자료를 다시 캡처한다. 남은 온라인 작업은 격리된 Supabase 환경의 Auth·Realtime, 실제 프리뷰 권한과 재접속 및 출시 검증이다.
+
+## 온라인 통합 및 출시 준비
+
+기준 브랜치는 `feature/lifeline`, SHA는 `f507ea5fc4bb1dfe6930b676a587cb9c18e6ffdb`다. GitHub Pages가 `main`의 `2dda5d355cba0801abd6c6a9a0bba3a088846b1a`를 게시 중이며, 해당 커밋의 Supabase Preview 검사는 성공했다. 개발 브랜치의 검사는 건너뛰었다. 운영 Auth 설정과 기존 공개 방 목록은 읽기 요청에 200을 반환했으며, 운영 DB 이력은 현재 자격 증명으로 조회할 수 없다.
+
+서버는 배포 직후 LIFELINE 신규 방을 기본 차단한다. 카드·턴·신호 RPC가 호출자용 경기 투영을 함께 반환하고, 이미 적용한 Realtime 방 revision은 중복 조회를 피한다. 공동 방 채널의 읽기 권한은 회원으로 제한한다. 온라인 후보는 비공개 Realtime 수신과 Edge 검증·전송으로 분리했고, 공개 카탈로그의 기존 개발 상태와 운영 후보 플래그를 유지한다. 현재 격리된 실제 GoTrue·PostgREST·Realtime에서 브라우저를 검증 중이다.

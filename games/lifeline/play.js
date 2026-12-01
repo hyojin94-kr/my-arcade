@@ -1,4 +1,5 @@
 import { localGameTesting } from '../../shared/local-game-testing.js';
+import { getGame } from '../../shared/game-catalog.js';
 import { SIGNALS, newMatch, applyAction, projection, placement, auditState, hasCapacity, expireTurn } from './rules.js';
 import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
@@ -7,7 +8,7 @@ import { paintTurnProgress } from './turn-view.js';
 import { remainingSignals, signalDisplay, signalIcons } from './table-signals.js';
 import { actionLabel, pileHistory, placementNames as kinds } from './table-history.js';
 import { installDrag } from './table-drag.js';
-import { mockPileIntent } from './table-intent.js';
+import { mockPileIntent, onlinePileIntent } from './table-intent.js';
 import { tableTransitions } from './table-transitions.js';
 import { createTableMotion } from './table-motion.js';
 import { automatedAction, chooseMove } from './npc.js';
@@ -28,6 +29,8 @@ const code = params.get('code')?.toUpperCase();
 const mode = params.get('mode')==='mock' ? 'mock' : 'online';
 
 const game = 'lifeline';
+const catalog = getGame(game);
+const onlinePlayable = localGameTesting || catalog.status==='released' && catalog.modes.online;
 const matchKey = 'my-arcade:lifeline:match:v1';
 const recordsKey = 'my-arcade:lifeline:records:v1';
 const prefKey = gamePreferenceKey(game);
@@ -65,7 +68,7 @@ const origins = new Map();
 const signalsView = signalDisplay({board,message:$('messages'),describe:entry =>
   `${entry.name} · ${entry.lane===null ? '' : lanes()[entry.lane].label+' · '}${entry.text}`});
 const historyPanel = pileHistory({lanes:$('lanes'),panel:$('pile-history'),events:board.events,view:() => view,signal});
-let resyncing = false, paintedResult;
+let resyncing = false, paintedResult, pendingRevision = -1;
 const placementSound = ({kind}) => audio.play(kind==='forward' ? 'place' : kind);
 const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:motion,
   onPlace:event => { placementSound(event); showLast(event); historyPanel.refresh(); },onDraw:() => audio.play('deal'),onReveal:updateSortControl,onIdle:() => {
@@ -120,7 +123,8 @@ for (const key of ['motion','volume','assist','hints','contrast']) {
 }
 document.documentElement.toggleAttribute('data-link-contrast',settings.contrast);
 document.documentElement.dataset.lifelineMotion = settings.motion;
-$('online-preview').hidden = !localGameTesting;
+$('online-preview').hidden = !onlinePlayable;
+if (catalog.status==='released' && catalog.modes.online) $('online-preview').textContent = '온라인 대기실';
 
 let scene = 'home';
 const setScene = target => {
@@ -262,7 +266,7 @@ function accept(next) {
   if (signal.aborted || view?.id===next.id && view.version>next.version) return;
   const previous = view;
   const continuing = previous?.id===next.id && !resyncing;
-  if (previous && (!continuing || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length)) {
+  if (previous && (!continuing || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length || mode==='online' && next.version!==previous.version)) {
     intent?.clear();
     if (!continuing) historyPanel.close();
     if (dragCard!==null && (!next.hand.includes(dragCard) || next.turn!==previous.turn)) drag.cancel();
@@ -345,7 +349,7 @@ async function perform(type, payload = {}, actor = human(), origin) {
       if (signal.aborted) return;
       busy = false;
       if (response.rejected) throw new Error(response.rejected);
-      if (type==='pulse' && response.match) handleRoom(response);
+      if (response.match) handleRoom(response);
       else await update();
     } else {
       applyAction(state,actor,{...payload,type,version:view.version},now());
@@ -360,7 +364,11 @@ async function perform(type, payload = {}, actor = human(), origin) {
     if (from) origins.delete(payload.card);
     if (!signal.aborted) { feedback(error.message); audio.play('wrong'); }
     if (room && !signal.aborted) refresh?.();
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (pendingRevision>(room?.revision ?? -1) && !signal.aborted) refresh?.();
+    pendingRevision = -1;
+  }
 }
 function updateSortControl() {
   $('hand-order').hidden = !view?.hand.length;
@@ -545,7 +553,13 @@ function handleRoom(next) {
   $('close-room').hidden = next.host!==next.viewer;
   $('leave-match').hidden = mode==='mock' || Boolean(next.match.result);
   accept(next.match);
-  if (mode==='mock' && !intent && !next.match.result) intent = mockPileIntent(next,() => view,board.preview);
+  if (!intent && !next.match.result) {
+    if (mode==='mock') intent = mockPileIntent(next,() => view,board.preview);
+    else if (backend.lifelinePreview) {
+      const {client,observe} = backend.lifelinePreview;
+      intent = onlinePileIntent(client,next,() => view,board.preview,(direction,payload,realtime) => observe(code,direction,payload,realtime));
+    }
+  }
 }
 async function update() {
   const next = await backend.snapshot(code,true);
@@ -555,7 +569,7 @@ async function online() {
   setScene('arena');
   $('room-back').hidden = false;
   $('room-back').href = $('result-back').href = lobbyURL();
-  if (!/^[A-Z0-9]{6}$/.test(code) || mode==='online' && !localGameTesting) {
+  if (!/^[A-Z0-9]{6}$/.test(code) || mode==='online' && !onlinePlayable) {
     setScene('home');
     return feedback('이 환경에서는 Mock 링크로 LIFELINE 방을 열 수 있습니다.');
   }
@@ -569,7 +583,13 @@ async function online() {
         else feedback(error.message);
       };
       refresh = reconcile(() => backend.snapshot(code,true),handleRoom,failed,() => !signal.aborted);
-      unwatch = backend.watch(room,refresh,status => {
+      unwatch = backend.watch(room,revision => {
+        if (Number.isInteger(revision)) {
+          if (revision<=room.revision) return;
+          if (busy) { pendingRevision = Math.max(pendingRevision,revision); return; }
+        }
+        refresh();
+      },status => {
         connected = status;
         if (!status) { resyncing = true; intent?.clear(); stopEffects(); }
         if (view && !view.result) render();

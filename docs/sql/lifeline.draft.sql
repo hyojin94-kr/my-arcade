@@ -147,6 +147,8 @@ begin
 end $$;
 
 insert into public.arcade_games(id,default_settings) values ('lifeline',arcade_private.lifeline_settings('{}'));
+-- Install the server with new room creation paused until the approved rollout.
+insert into arcade_private.creation_blocks(scope) values ('lifeline') on conflict do nothing;
 
 create function arcade_private.lifeline_legal(tops jsonb, charge integer, hand jsonb, rules jsonb)
 returns table(card integer,lane integer,kind text) language sql immutable set search_path='' as $$
@@ -415,7 +417,7 @@ declare
   nickname text;
   room_name text;
   seat_count integer;
-  at_ms bigint := arcade_private.now_ms();
+  at_ms bigint;
   s jsonb;
   previous jsonb;
   current_id uuid;
@@ -455,6 +457,7 @@ begin
 
   select * into r from public.arcade_rooms ar where ar.code=upper(lifeline_command.code) and game_id='lifeline' for update;
   if not found then raise exception 'LIFELINE 방을 찾을 수 없습니다.'; end if;
+  at_ms := floor(extract(epoch from clock_timestamp())*1000)::bigint;
   select * into member from public.arcade_members where room_id=r.id and user_id=uid;
   if r.closed_at is not null or r.updated_at<=now()-interval '24 hours' then
     if member.user_id is not null then raise exception '방이 폐쇄되었거나 만료되었습니다.' using errcode='PT410'; end if;
@@ -543,7 +546,9 @@ begin
           where room_id=r.id and (s->'leases'->>user_id::text)::bigint>at_ms order by joined_order limit 1;
         if new_host is not null then r.host_id := new_host; end if;
       end if;
-      s := arcade_private.lifeline_drive(s,at_ms);
+      if exists(select 1 from jsonb_each_text(s->'leases') lease where lease.value::bigint>at_ms) then
+        s := arcade_private.lifeline_drive(s,at_ms);
+      end if;
       update public.arcade_matches set state=s where id=r.active_match and room_id=r.id and game_id='lifeline';
       if s->'version' is distinct from previous->'version' then
         perform arcade_private.usage_add('lifeline',r.id,jsonb_build_object('turns',(s->>'turn')::integer-(previous->>'turn')::integer));
@@ -558,7 +563,7 @@ begin
   end if;
   update public.arcade_rooms set status=r.status,settings=r.settings,active_match=r.active_match,
     host_id=r.host_id,revision=r.revision+1,updated_at=now() where id=r.id returning * into r;
-  if action='pulse' then return arcade_private.lifeline_snapshot(r,true); end if;
+  if action in ('pulse','place','end','signal') then return arcade_private.lifeline_snapshot(r,true); end if;
   return arcade_private.room_view(r,uid);
 end $$;
 
@@ -604,4 +609,5 @@ revoke execute on all functions in schema arcade_private from public,anon,authen
 revoke all on function public.arcade_command(text,text,jsonb),public.arcade_snapshot(text,boolean) from public,anon,authenticated;
 grant execute on function public.arcade_command(text,text,jsonb),public.arcade_snapshot(text,boolean) to authenticated;
 
+notify pgrst, 'reload schema';
 commit;

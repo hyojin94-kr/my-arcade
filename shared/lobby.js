@@ -1,5 +1,5 @@
 import { watchSupabaseReactions } from './reactions.js';
-import { onlineConfigured } from './config.js';
+import { config, onlineConfigured } from './config.js';
 import { getSupabase, rpc } from './supabase.js';
 import { anonymousProfile, setNickname } from './auth.js';
 import { watchSupabaseRoom } from './realtime.js';
@@ -34,6 +34,9 @@ export async function lobbyBackend(mode, { signal } = {}) {
         p_action:action,p_code:code,p_payload:batch ? { ...payload,_usage:batch } : payload,
       },batch);
     },
+    lifelinePreview: config.lifelinePreview===true ? {
+      client,observe: (code,direction,payload,realtime) => usage.record(code,direction,payload,{realtime}),
+    } : null,
     reactions: (room,members,receive,status) => watchSupabaseReactions(client,room,members,receive,status,observe(room.code,true)),
     watch: (room,update,status,closed) => watchSupabaseRoom(client,room.code,room.id,room.viewer,update,status,observe(room.code),closed),
   };
