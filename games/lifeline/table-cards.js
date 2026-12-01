@@ -1,7 +1,7 @@
 const visibleCards = 4;
 
 export function cardFace(card, classes = '', attributes = '') {
-  return `<span class="ll-face ${classes}" data-number="${card}" ${attributes}>
+  return `<span class="ll-face ${String(card).length>2 ? 'll-wide' : ''} ${classes}" data-number="${card}" ${attributes}>
     <span class="ll-value">${card}</span>
   </span>`;
 }

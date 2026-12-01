@@ -28,7 +28,7 @@ with sync_playwright() as runner:
     local.locator('#hand [data-card="67"]').click()
     expect(local.locator('[data-lane="0"]')).to_have_attribute('data-kind', 'forward')
     local.keyboard.press('1')
-    expect(local.locator('[data-lane="0"] .ll-value')).to_have_text('67')
+    expect(local.locator('[data-lane="0"] .ll-top .ll-value')).to_have_text('67')
     local.locator('#end-turn').click()
     local.reload()
     local.locator('#resume').click()
@@ -59,7 +59,7 @@ with sync_playwright() as runner:
     expect(local.locator('#metrics')).not_to_contain_text('충전')
     expect(local.locator('#open-signals')).to_be_hidden()
     local.locator('[data-card="3"]').drag_to(local.locator('[data-lane="0"]'))
-    expect(local.locator('[data-lane="0"] .ll-value')).to_have_text('3')
+    expect(local.locator('[data-lane="0"] .ll-top .ll-value')).to_have_text('3')
     for card in [2,1,0]:
         if not local.locator('[data-lane="0"]').is_enabled():
             local.locator('#end-turn').click()

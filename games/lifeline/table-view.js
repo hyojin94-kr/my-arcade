@@ -1,0 +1,133 @@
+import { cardFace, laneEvents, stackCards } from './table-cards.js';
+import { lanesFor } from './settings.js';
+import { SIGNALS, placement } from './rules.js';
+
+const guidance = {forward:'배치 가능',relay:'교차 가능',return:'역방향 가능'};
+
+function arrange(parent,nodes) {
+  let current = parent.firstElementChild;
+  for (const node of nodes) {
+    if (node===current) current = node.nextElementSibling;
+    else parent.insertBefore(node,current);
+  }
+  while (current) {
+    const next = current.nextElementSibling;
+    current.remove();
+    current = next;
+  }
+}
+
+export function createTable($) {
+  const hand = new Map();
+  const seats = new Map();
+  let match, laneNodes = [], lanes = [], piles = [];
+
+  function ensure(view) {
+    if (match===view.id) return false;
+    match = view.id;
+    hand.clear();
+    seats.clear();
+    for (const id of ['hand','seats-top','seats-left','seats-right','own-seat']) $(id).replaceChildren();
+    lanes = lanesFor(view.settings);
+    $('lanes').dataset.size = lanes.length;
+    $('lanes').innerHTML = lanes.map(({id,label,icon},index) =>
+      `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}">
+        <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${label}</span>
+        <span class="ll-stack"></span><small class="ll-lane-status"></small></button>`).join('');
+    laneNodes = [...$('lanes').children];
+    return true;
+  }
+
+  function paintPile(index) {
+    const pile = laneNodes[index].querySelector('.ll-stack');
+    pile.toggleAttribute('data-buried',piles[index].length>4);
+    pile.innerHTML = stackCards(lanes[index].anchor,piles[index]);
+  }
+
+  function deck(remaining,total) {
+    const draw = $('draw-pile');
+    draw.dataset.thickness = remaining ? Math.ceil(remaining/total*3) : 0;
+    $('draw-count').textContent = remaining;
+    draw.setAttribute('aria-label',`드로우 더미 · ${remaining}장`);
+  }
+
+  function reset(view) {
+    ensure(view);
+    piles = laneEvents(view.history,lanes.length);
+    for (const index of lanes.keys()) paintPile(index);
+  }
+
+  function land(event) {
+    piles[event.lane].push(event);
+    paintPile(event.lane);
+    return laneNodes[event.lane].querySelector('.ll-top');
+  }
+
+  function updateSeats(view,bottom) {
+    const nearby = view.players.map((_,index) => index).filter(index => index!==bottom);
+    const groups = {top:nearby,left:[],right:[],own:[bottom]};
+    if (nearby.length>=3) {
+      groups.left.push(nearby.shift());
+      groups.right.push(nearby.pop());
+    }
+    for (const [index,player] of view.players.entries()) {
+      if (!seats.has(index)) {
+        const node = document.createElement('div');
+        node.className = 'll-seat';
+        node.dataset.seat = index;
+        node.innerHTML = '<span class="ll-player-dot" aria-hidden="true"></span><span class="ll-seat-text"><b></b><small></small></span><span class="ll-seat-signal" hidden>◇</span>';
+        seats.set(index,node);
+      }
+      const node = seats.get(index);
+      node.setAttribute('aria-current',String(index===view.seat));
+      node.querySelector('b').textContent = player.name;
+      const type = player.substitute ? 'NPC 대체 중' : player.level==='human' ? '플레이어' : 'NPC';
+      node.querySelector('small').textContent = `${type} · ${player.count}장`;
+      const lastSignal = view.signals.findLast(entry => entry.seat===index && entry.turn>=view.turn-1);
+      const marker = node.querySelector('.ll-seat-signal');
+      marker.hidden = !lastSignal;
+      if (lastSignal) marker.title = marker.ariaLabel = `${lanes[lastSignal.lane]?.label ?? ''} ${SIGNALS[lastSignal.key]}`.trim();
+    }
+    for (const [position,indices] of Object.entries(groups)) {
+      arrange($(position==='own' ? 'own-seat' : `seats-${position}`),indices.map(index => seats.get(index)));
+    }
+  }
+
+  function updateHand(view,playing,selected) {
+    const cards = [...view.hand].sort((a,b) => a-b);
+    const held = new Set(cards);
+    for (const card of hand.keys()) if (!held.has(card)) hand.delete(card);
+    const nodes = cards.map(card => {
+      if (!hand.has(card)) {
+        const node = document.createElement('button');
+        node.type = 'button';
+        node.className = 'll-card';
+        node.dataset.card = card;
+        node.innerHTML = cardFace(card);
+        hand.set(card,node);
+      }
+      const node = hand.get(card);
+      node.disabled = !playing;
+      node.draggable = playing;
+      node.setAttribute('aria-pressed',String(card===selected));
+      return node;
+    });
+    arrange($('hand'),nodes);
+  }
+
+  function highlights(view,selected,playing,assist,over = null) {
+    const card = Number.isInteger(selected) ? selected : null;
+    for (const [index,node] of laneNodes.entries()) {
+      const kind = playing && card!==null ? placement(view.tops,view.charge,card,index,view.settings) : null;
+      node.disabled = !playing;
+      node.toggleAttribute('data-over',Boolean(kind && over===index));
+      node.setAttribute('aria-label',`${lanes[index].label} ${view.tops[index]}${kind && assist ? ` · ${guidance[kind]}` : ''}`);
+      if (kind && (assist || over!==null)) node.dataset.kind = kind;
+      else delete node.dataset.kind;
+      node.querySelector('small').textContent = kind && (assist || over!==null) ? guidance[kind] : '';
+    }
+  }
+
+  return {ensure,reset,land,deck,updateSeats,updateHand,highlights,
+    card:card => hand.get(card), lane:index => laneNodes[index], seat:index => seats.get(index)};
+}

@@ -2,7 +2,8 @@ import { localGameTesting } from '../../shared/local-game-testing.js';
 import { SIGNALS, newMatch, applyAction, projection, placement, auditState, canEnd, hasCapacity, minimumToEnd, expireTurn } from './rules.js';
 import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
-import { cardFace, laneEvents, stackCards } from './table-cards.js';
+import { cardFace } from './table-cards.js';
+import { createTable } from './table-view.js';
 import { automatedAction, chooseMove } from './npc.js';
 import { tableAudio } from './audio.js';
 import { bindLayout, gamePreferenceKey, preferences, readStorage, setPreference, writeStorage } from '../../shared/player-preferences.js';
@@ -46,7 +47,7 @@ const persistPrefs = () => writeStorage(prefKey,settings);
 const now = () => Date.now();
 const kinds = {forward:'일반 배치',relay:'교차 배치',return:'역방향 배치'};
 const lanes = () => lanesFor(view.settings);
-const laneLabels = {rise:'큰 숫자로',relay:'조건에 맞는 숫자로',fall:'작은 숫자로'};
+const board = createTable($);
 
 let state, view, room, backend, unwatch, refresh, connected = false;
 let selected, npcTimer, clockTimer, heartbeat, busy = false, cover = false, saved, seats, readLocalRules;
@@ -192,7 +193,6 @@ function render() {
   const last = view.history.at(-1);
   const rules = view.settings;
   const table = lanes();
-  const piles = laneEvents(view.history,rules.lines);
   const playing = ownTurn && hasCapacity(view);
   const turnName = view.players[view.seat].name;
   $('turn-title').textContent = `${view.turn}턴 · ${turnName}`;
@@ -200,26 +200,18 @@ function render() {
     ${rules.charging ? `<span class="ll-stat">충전 <strong>${view.charge}/${rules.maxCharge}</strong></span>` : ''}
     <span class="ll-stat">제출 <strong>${view.history.length}/${cardCount(rules)}</strong></span>
     ${rules.timed ? '<span class="ll-stat" id="deadline"></span>' : ''}`;
-  $('players').innerHTML = view.players.map((seat,i) => `<div class="ll-seat" aria-current="${i===view.seat}">
-    <b>${html(seat.name)}</b><small>${seat.substitute ? 'NPC 대체 중' : seat.level==='human' ? '플레이어' : 'NPC'} · ${seat.count}장</small></div>`).join('');
-  $('lanes').style.setProperty('--ll-columns',Math.min(3,rules.lines));
-  $('lanes').toggleAttribute('data-compact',rules.lines>3);
-  $('lanes').innerHTML = table.map(({id,label:laneLabel,icon,anchor},index) => {
-    const kind = playing && selected!==null ? placement(view.tops,view.charge,selected,index,rules) : null;
-    return `<button class="ll-lane" type="button" data-lane="${index}" data-direction="${id}" aria-label="${laneLabel} ${view.tops[index]}"
-      ${kind && settings.assist ? `data-kind="${kind}"` : ''} ${playing ? '' : 'disabled'}>
-      <span class="ll-lane-label"><span class="ll-symbol" aria-hidden="true">${icon}</span>${laneLabel}</span>
-      <span class="ll-stack" ${piles[index].length>4 ? 'data-buried' : ''}>${stackCards(anchor,piles[index])}</span>
-      <small>${kind && settings.assist ? html(kinds[kind]) : laneLabels[id]}</small></button>`;
-  }).join('');
-  $('lanes').parentElement.classList.toggle('critical',view.remaining===0 || rules.charging && view.charge===0 && view.history.length>=cardCount(rules)/2);
+  if (board.ensure(view)) board.reset(view);
+  const localHuman = state?.players.findIndex(player => player.level==='human');
+  const bottom = view.own>=0 ? view.own : state && view.players[view.seat].level==='human' ? view.seat : localHuman ?? view.seat;
+  board.updateSeats(view,bottom);
+  board.deck(view.remaining,cardCount(rules));
+  board.highlights(view,selected,playing,settings.assist);
   $('last-event').innerHTML = last ? label(last) : '배치할 카드를 고르세요.';
   const minimum = minimumToEnd(view,view.players[view.seat].count);
   $('turn-progress').textContent = `${view.placed}${rules.unlimited ? '' : '/'+rules.max}장 · 최소 ${minimum}장`;
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
   $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
-  $('hand').innerHTML = cover ? '' : [...view.hand].sort((a,b) => a-b).map(card =>
-    `<button type="button" class="ll-card ${String(card).length>2 ? 'll-wide' : ''}" data-card="${card}" aria-pressed="${card===selected}" draggable="${playing}" ${playing ? '' : 'disabled'}>${cardFace(card)}</button>`).join('');
+  board.updateHand(view,playing,selected);
   $('handoff').hidden = !cover;
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
@@ -246,6 +238,7 @@ function accept(next) {
     if (previous?.result!==next.result) audio.play(next.result);
   } else {
     if (previous?.turn && previous.turn!==next.turn) audio.play('end');
+    if (board.ensure(next) || previous?.history.length!==next.history.length) board.reset(next);
     render();
     scheduleNPC();
   }

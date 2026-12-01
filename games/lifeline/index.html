@@ -71,17 +71,27 @@
   </section>
   <section id="arena" hidden aria-label="LIFELINE 테이블">
     <div class="ll-rail">
-      <div><p class="ll-kicker">LIFELINE</p><h1 id="turn-title">테이블</h1></div>
+      <h1 id="turn-title">테이블</h1>
       <div class="ll-scoreboard" id="metrics"></div>
     </div>
-    <div id="players" class="ll-players" aria-label="참가자"></div>
     <div class="ll-play-grid">
       <div class="ll-table">
-        <div id="lanes" class="ll-lanes" aria-label="배치 줄"></div>
-        <div id="last-event" class="ll-last"></div>
+        <div id="players" class="ll-players" aria-label="참가자">
+          <div id="seats-top" class="ll-seats ll-seats-top"></div>
+          <div id="seats-left" class="ll-seats ll-seats-left"></div>
+          <div id="seats-right" class="ll-seats ll-seats-right"></div>
+        </div>
+        <div class="ll-playing-field">
+          <div id="lanes" class="ll-lanes" aria-label="배치 줄"></div>
+          <div id="draw-pile" class="ll-draw" aria-label="드로우 더미">
+            <span id="draw-stack" class="ll-back" aria-hidden="true"></span>
+            <span>드로우 <strong id="draw-count">0</strong></span>
+          </div>
+        </div>
+        <p id="last-event" class="ll-last"></p>
       </div>
       <section class="ll-panel ll-hand-panel" aria-labelledby="hand-title">
-        <div class="ll-section-head"><h2 id="hand-title">손패</h2><span id="turn-progress"></span></div>
+        <div class="ll-section-head"><div class="ll-hand-heading"><h2 id="hand-title">손패</h2><div id="own-seat" class="ll-seats"></div></div><span id="turn-progress"></span></div>
         <div id="hand" class="ll-hand"></div>
         <div id="handoff" class="ll-handoff" hidden>
           <p id="handoff-label"></p><button id="reveal" class="button primary" type="button">내 손패 보기</button>
