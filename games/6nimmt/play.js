@@ -1,5 +1,6 @@
-import { applyItem, ITEMS } from './items.js';
+import { applyItem } from './items.js';
 import { bindItemPanel } from './item-ui.js';
+import { bindItemPresentation } from './item-presentation.js';
 import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
@@ -94,8 +95,11 @@ let refresh;
 let channelStop;
 let backend;
 let revision = -1;
-let itemCount=0;
-const drawItems=bindItemPanel(async request=>{
+const itemPresentation = bindItemPresentation({
+  game:$('game'), board:$('board'), scores:$('scores'), feed:$('item-announcements'),
+  history:$('item-history'), audio:liveAudio, quality:()=>gamePreferences().quality ?? 'high',
+});
+const items=bindItemPanel(async request=>{
   if (!latest?.own || inputLocked()) throw new Error('제한시간이 종료되었습니다.');
   if (local) {
     applyItem(offlineMatch,latest.own.seat,{...request,turn:latest.round});
@@ -107,7 +111,7 @@ const drawItems=bindItemPanel(async request=>{
     selected=null;
     await refresh();
   }
-});
+},() => inputLocked() || running || Boolean(rendering && !canPickThroughMotion()));
 const delta=points=>points>0 ? '+'+points : String(points);
 
 document.addEventListener('pointerdown', () => audio.unlock(),listener);
@@ -153,9 +157,8 @@ function resetDisplay() {
   latest = null;
   displayed = null;
   cursor = 0;
-  itemCount=0;
-  $('item-notice').hidden=true;
-  drawItems(null);
+  itemPresentation.reset();
+  items.render(null);
   disclosedRound = 0;
   clearTimeout(localTimer);
   localClock = undefined;
@@ -250,19 +253,8 @@ function paint(view) {
   paintMask();
   drawGuide(view,cursor);
   updateStatus(view);
-  drawItems(view);
-  const events=view.itemEvents ?? [];
-  if (events.length>itemCount && latest) {
-    const event=events.at(-1);
-    $('item-notice').textContent=`${view.players[event.seat].name} · ${ITEMS[event.key]?.icon ?? ''} ${ITEMS[event.key]?.name ?? ''} 사용`;
-    $('item-notice').hidden=false;
-    if (ITEMS[event.key]) audio.play(`item-${event.key}`);
-    $('item-notice').animate?.([
-      {opacity:.55,textShadow:'0 0 10px currentColor'},
-      {opacity:1,textShadow:'0 0 0 transparent'},
-    ],{duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:290});
-  }
-  itemCount=events.length;
+  items.render(view);
+  itemPresentation.decorate(view);
   const history = view.events.slice(0, cursor).filter(entry => entry.round === (view.events[cursor - 1]?.round ?? view.round));
   $('log-panel').hidden = !history.length;
   $('log-panel').toggleAttribute('data-has-history',Boolean(history.length));
@@ -311,14 +303,19 @@ function inputLocked() {
 }
 
 function paintMask() {
-  const blind=latest?.blackoutAt!=null && (local ? Date.now() : serverNow())>=latest.blackoutAt && latest.phase==='pick';
+  const now = local ? Date.now() : serverNow();
+  const remaining = latest?.phase==='pick' && latest.blackoutAt!=null ? Math.ceil((latest.blackoutAt-now)/1000) : null;
+  const blind = remaining !== null && remaining<=0;
+  const notice = $('blind-notice');
+  const text = blind ? '암막 · 공개 때까지 테이블 정보 숨김' : remaining!==null ? '암막 적용까지 '+remaining+'초' : '';
+  if (notice.textContent !== text) notice.textContent=text;
+  notice.hidden=!text;
   const changed=$('game').classList.contains('blind-table')!==blind;
   if (!changed) return;
   $('game').classList.toggle('blind-table',blind);
   $('game-tools').classList.toggle('blind-table',blind);
   $('board').toggleAttribute('inert',blind);
   $('board').setAttribute('aria-label',blind?'암막이 적용된 테이블':'카드 테이블');
-  $('blind-notice').hidden=!blind;
   if (blind && dialog.open) dialog.close();
   drawGuide(latest,cursor);
 }
@@ -343,7 +340,10 @@ function paintClock() {
     $('clock-bar').max=deadline-clock.opensAt;
     $('clock-bar').value = left;
     $('countdown').classList.toggle('urgent', now >= clock.opensAt && left <= 5000);
+    const stolen = latest.phase==='pick' && latest.effects?.some(effect=>effect.key==='steal' && effect.target===latest.own?.seat);
+    $('countdown').toggleAttribute('data-time-stolen',stolen);
   }
+  items.tick();
   const pick = $('confirm-pick');
   if (pick) pick.disabled = selected === null || running || inputLocked();
   for (const button of $('game').querySelectorAll('[data-action="take"]')) button.disabled = running || inputLocked();
@@ -473,16 +473,18 @@ async function accept(view) {
     cursor = view.events.length;
     if (view.reveal.length) disclosedRound = view.round;
     paint(view);
+    itemPresentation.update(view,{initial:!local});
     return;
   }
   latest = view;
+  itemPresentation.update(view);
   if (realtimeClock() && view.phase==='take' && view.pending.seat===view.own?.seat) {
     settle();
     return;
   }
   if (rendering) {
     showTurnDuringMotion();
-    drawItems(view);
+    items.render(view);
     return;
   }
   if (document.hidden) {
@@ -507,6 +509,7 @@ async function accept(view) {
       paintActions(stage);
     }
     presenter.draw(stage,cursor);
+    itemPresentation.decorate(latest);
     if (round !== disclosedRound) {
       if (!canPickThroughMotion()) {
         drawGuide(null,cursor);
@@ -522,6 +525,7 @@ async function accept(view) {
     updateStatus(stage,event);
     await presenter.place(stage,event,cursor,signal);
     if (signal.aborted) return;
+    itemPresentation.decorate(latest);
     cursor++;
     displayed = { ...stage, rows:event.rows, scores:event.scores };
     if (!canPickThroughMotion()) drawGuide(displayed,cursor);
@@ -762,6 +766,13 @@ $('close-room').onclick=async()=>{
   }
 };
 
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) {
+    itemPresentation.stop();
+    replay?.abort();
+    if (rendering) settle();
+  }
+},listener);
 const clockTicker = setInterval(paintClock,200);
 signal.addEventListener('abort', () => {
   clearInterval(clockTicker);
@@ -770,6 +781,7 @@ signal.addEventListener('abort', () => {
   rendering?.abort();
   replay?.abort();
   channelStop?.();
+  itemPresentation.stop();
   audio.dispose();
 },{ once:true });
 
