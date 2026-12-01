@@ -11,6 +11,3 @@ export async function copyText(value) {
   }
   return false;
 }
-
-export const selectOptions = (items, selected) => items.map(([value, label]) =>
-  `<option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');

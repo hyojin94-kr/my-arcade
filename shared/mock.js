@@ -1,7 +1,7 @@
 import { watchMockReactions } from './reactions.js';
-import { getGame } from './catalog.js';
+import { getGame } from './game-catalog.js';
 import { cleanNickname } from './auth.js';
-import { cleanRoomName, ROOM_CODE, ROOM_TTL } from './lobby-rules.js';
+import { cleanRoomName, ROOM_CODE, ROOM_TTL } from './room-rules.js';
 
 const STORAGE = 'my-arcade-mock-rooms-v1';
 const PROFILE = 'my-arcade-mock-profile-v1';

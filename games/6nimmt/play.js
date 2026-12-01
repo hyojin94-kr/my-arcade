@@ -5,7 +5,7 @@ import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
-import { bindLayout, bindPreference } from '../../shared/preferences.js';
+import { bindLayout, bindPreference } from '../../shared/player-preferences.js';
 import { gamePreferences, setGamePreference } from './preferences.js';
 import {
   LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
@@ -18,7 +18,7 @@ import { sixNimmtAudio } from './audio.js';
 import { createPageScope } from '../../shared/page-scope.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
-import { ROOM_CODE } from '../../shared/lobby-rules.js';
+import { ROOM_CODE } from '../../shared/room-rules.js';
 import { reconcile } from '../../shared/realtime.js';
 
 const $ = id => document.getElementById(id);

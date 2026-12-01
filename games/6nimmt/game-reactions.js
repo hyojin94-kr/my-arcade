@@ -96,5 +96,5 @@ export function bindGameReactions({panel,buttons,status,scores,enabled,signal}) 
     applyAvailability();
   },{ signal });
   signal?.addEventListener('abort',close,{ once:true });
-  return { update };
+  return { update, close };
 }

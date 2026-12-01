@@ -13,6 +13,7 @@ parser.add_argument("url")
 parser.add_argument("--chromium", default="/usr/bin/chromium")
 parser.add_argument("--screenshots", type=Path)
 parser.add_argument("--check-core", action="store_true")
+parser.add_argument("--previous-url", help="Exercise assets cached from this deployment during a rollout")
 args = parser.parse_args()
 root = args.url.rstrip("/") + "/"
 prefix = urlsplit(root).path
@@ -198,7 +199,7 @@ with sync_playwright() as playwright:
                   });
                 """)
 
-            host.route("**/shared/catalog.js", extend_catalog)
+            host.route("**/shared/game-catalog.js", extend_catalog)
             host.route("**/games/fixture/mock.js", lambda route: route.fulfill(
                 content_type="text/javascript", body="""
                   export const createSettings = () => ({ humans:1, target:7 });
@@ -221,6 +222,43 @@ with sync_playwright() as playwright:
             host.click("#start")
             expect(host.get_by_role("heading", name="테스트 진입점")).to_be_visible()
             assert "game=fixture" in host.url and "/games/fixture/" in host.url
+    if args.previous_url:
+        previous = args.previous_url.rstrip("/") + "/"
+
+        def use_cached(page, *paths):
+            for path in paths:
+                def serve(route, _request, path=path):
+                    response = route.fetch(url=previous + path)
+                    assert response.ok, response.status
+                    route.fulfill(response=response)
+                page.route(lambda url, path=path: urlsplit(url).path == urlsplit(root + path).path, serve)
+
+        for path in ["games/6nimmt/play.js", "games/6nimmt/tutorial.js", "shared/portal.js", "shared/preferences.js"]:
+            with page_for(browser) as (_, page):
+                use_cached(page, path)
+                if path.endswith("play.js") or path.endswith("preferences.js"):
+                    open_page(page, "games/6nimmt/")
+                    expect(page.locator("#speed")).to_have_value("1500")
+                    start(page, "single")
+                elif path.endswith("tutorial.js"):
+                    open_page(page, "games/6nimmt/tutorial.html")
+                    expect(page.locator("#lesson-title")).to_have_text("카드 숫자와 벌점")
+                else:
+                    open_page(page)
+                    expect(page.locator(".game-tile")).to_contain_text("싱글 · 로컬 · 온라인")
+
+        for cached_ui in [False, True]:
+            with page_for(browser) as (_, page):
+                use_cached(page, "lobby.html")
+                if cached_ui:
+                    use_cached(page, "shared/lobby-ui.js", "shared/mock.js")
+                open_page(page, "lobby.html?game=6nimmt&mode=mock")
+                expect(page.locator("#room-preset")).to_be_visible()
+                page.fill("#nickname", "캐시 검증")
+                page.select_option("#room-preset", "hardcore")
+                page.click("#create")
+                expect(page.locator("#room")).to_contain_text("하드코어")
+
     browser.close()
 
 print(json.dumps(measurements, ensure_ascii=False, indent=2))

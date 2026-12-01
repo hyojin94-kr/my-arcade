@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { games, gamesFor } from '../shared/catalog.js';
+import { games, gamesFor } from '../shared/game-catalog.js';
 import { createMockBackend } from '../shared/mock.js';
 import { createPageScope, removeAfter } from '../shared/page-scope.js';
 import { reconcile } from '../shared/realtime.js';

@@ -1,7 +1,8 @@
 import { describeRules, setHousePreset, setupHouseControls } from './house-settings.js';
 import { clockModes, clockOptions, leaseOptions, roundOptions } from './play-settings.js';
 import { LEVELS, npcLevel } from './npc-levels.js';
-import { escapeHtml, selectOptions as options } from '../../shared/dom.js';
+import { escapeHtml } from '../../shared/dom.js';
+import { selectOptions as options } from '../../shared/select-options.js';
 
 const $ = id => document.getElementById(id);
 const numerals = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => [first + i, `${first + i}명`]);

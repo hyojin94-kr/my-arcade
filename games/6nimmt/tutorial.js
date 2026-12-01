@@ -3,7 +3,7 @@ import { accent, cardBody, createPresenter } from './presentation.js';
 import { predictPlacement } from './strategy.js';
 import { sixNimmtAudio } from './audio.js';
 import { createPageScope } from '../../shared/page-scope.js';
-import { preferences } from '../../shared/preferences.js';
+import { preferences } from '../../shared/player-preferences.js';
 import { gamePreferences } from './preferences.js';
 
 const $ = id => document.getElementById(id);

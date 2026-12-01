@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockBackend } from '../shared/mock.js';
-import { ROOM_CODE } from '../shared/lobby-rules.js';
+import { ROOM_CODE } from '../shared/room-rules.js';
 import { readMode } from '../shared/lobby.js';
 
 function storage() {

@@ -1,4 +1,4 @@
-import { gamePreferenceKey, readStorage, writeStorage } from '../../shared/preferences.js';
+import { gamePreferenceKey, readStorage, writeStorage } from '../../shared/player-preferences.js';
 
 const key = gamePreferenceKey('6nimmt');
 const legacyKey = 'my-arcade-player-preferences';
@@ -13,4 +13,6 @@ export function gamePreferences() {
 
 export function setGamePreference(name, value) {
   writeStorage(key,{ ...gamePreferences(), [name]:value });
+  // Keep the previous release able to read choices made before a rollback.
+  writeStorage(legacyKey,{ ...readStorage(legacyKey), [name]:value });
 }

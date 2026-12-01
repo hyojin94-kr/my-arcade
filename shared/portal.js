@@ -1,4 +1,4 @@
-import { gamesFor } from './catalog.js';
+import { gamesFor } from './game-catalog.js';
 import { onlineConfigured } from './config.js';
 import { escapeHtml as html } from './dom.js';
 

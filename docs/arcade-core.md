@@ -6,12 +6,12 @@
 
 | 책임 | 코드 |
 | --- | --- |
-| 포털, 등록 정보, 출시 상태 | [index.html](../index.html), [portal.js](../shared/portal.js), [catalog.js](../shared/catalog.js) |
+| 포털, 등록 정보, 출시 상태 | [index.html](../index.html), [portal.js](../shared/portal.js), [game-catalog.js](../shared/game-catalog.js) |
 | 익명 플레이어와 관리자 세션 | [auth.js](../shared/auth.js), [supabase.js](../shared/supabase.js) |
-| 초대 코드·대기실·준비·방장·방 목록 | [lobby.html](../lobby.html), [lobby-ui.js](../shared/lobby-ui.js), [lobby-rules.js](../shared/lobby-rules.js), [lobby.js](../shared/lobby.js), [mock.js](../shared/mock.js) |
+| 초대 코드·대기실·준비·방장·방 목록 | [lobby.html](../lobby.html), [lobby-page.js](../shared/lobby-page.js), [room-rules.js](../shared/room-rules.js), [lobby.js](../shared/lobby.js), [mock.js](../shared/mock.js) |
 | 재접속과 변경 동기화, 감정표현, 사용량 | [realtime.js](../shared/realtime.js), [reactions.js](../shared/reactions.js), [usage.js](../shared/usage.js) |
 | 공통 색상·버튼·패널·폼·포커스 | [arcade.css](../shared/arcade.css), [lobby.css](../shared/lobby.css), [dom.js](../shared/dom.js) |
-| 레이아웃·전체화면·공통 저장·오디오·종료 | [preferences.js](../shared/preferences.js), [audio.js](../shared/audio.js), [page-scope.js](../shared/page-scope.js) |
+| 레이아웃·전체화면·공통 저장·오디오·종료 | [player-preferences.js](../shared/player-preferences.js), [audio-core.js](../shared/audio-core.js), [page-scope.js](../shared/page-scope.js) |
 | 젝스님트 규칙·아이템·NPC·온라인 투영 | [rules.js](../games/6nimmt/rules.js), [items.js](../games/6nimmt/items.js), [npc.js](../games/6nimmt/npc.js), [mock-room.js](../games/6nimmt/mock-room.js) |
 | 젝스님트 설정과 타이머 | [lobby-options.js](../games/6nimmt/lobby-options.js), [room-settings.js](../games/6nimmt/room-settings.js), [house-settings.js](../games/6nimmt/house-settings.js), [play-settings.js](../games/6nimmt/play-settings.js), [preferences.js](../games/6nimmt/preferences.js) |
 | 젝스님트 화면·카드·기록·튜토리얼·효과 | [play.js](../games/6nimmt/play.js), [game.css](../games/6nimmt/game.css), [presentation.js](../games/6nimmt/presentation.js), [match-events.js](../games/6nimmt/match-events.js), [tutorial.js](../games/6nimmt/tutorial.js), [audio.js](../games/6nimmt/audio.js) |
@@ -19,7 +19,7 @@
 ## 새 게임 등록
 
 1. `games/<id>/index.html`과 게임 전용 CSS, 순수 규칙 엔진을 구현한다. 포털에는 상대경로 링크로 복귀하고, 온라인 지원 시 방 링크는 `roomLink()`로 만든다. 기존 게임 디렉터리와 직접 연결하는 import를 두지 않는다.
-2. `shared/catalog.js`에 고유 ID, 이름과 설명, 썸네일, 인원 표시와 `seatLimits`, `modes`, `npc`, `tutorial`, `path`, `status`를 등록한다. 사용 가능한 `status`는 `development`, `testing`, `released`다. 게임 실행 진입점은 `path`가 가리키는 HTML이다. 개발·테스트 링크는 직접 연다.
+2. `shared/game-catalog.js`에 고유 ID, 이름과 설명, 썸네일, 인원 표시와 `seatLimits`, `modes`, `npc`, `tutorial`, `path`, `status`를 등록한다. 사용 가능한 `status`는 `development`, `testing`, `released`다. 게임 실행 진입점은 `path`가 가리키는 HTML이다. 개발·테스트 링크는 직접 연다.
 3. 공통 대기실 내 게임별 화면이 필요하면 `loadLobby`에 동적 import를 제공한다. 선택적으로 `mountCreate(container)`가 생성 옵션을 읽는 함수, `mountSettings(container, settings, draft, memberCount, changed)`가 설정을 읽는 함수를 반환한다. `roomSummary`, `directorySummary`, `npcLabel`, `directoryFields`, `protocol`, `finishedPulseDelay`는 사용하는 게임에서 구현한다. 공용 방 데이터에는 최소한 실제 좌석 수 `humans`가 필요하다. NPC를 쓰면 목록은 `npcs`에 제공한다.
 4. Mock을 제공하면 `loadMock`에 동적 import를 제공한다. 어댑터는 `createSettings(payload)`, `cleanSettings(payload)`, `start(room)`, `projectMatch(room, viewer)`, `command(room, viewer, action, payload)`를 구현한다. 재대결 부가 상태는 선택적인 `beforeRematch`, `rematch`에서 처리한다. 일반 행동은 필요한 경우 `{ rejected }`를 반환한다. 주기적 상태 유지에는 기존 `{ pulse, persist, match }` 반환을 사용한다. 공용 Mock이 방 단위 원자적 갱신, 준비·방장 검증, 저장과 코드 관리를 담당한다.
 5. 공통 환경설정의 기존 키는 레이아웃, 소리 토글, 감정표현을 보존한다. 게임별 데이터는 `gamePreferenceKey(id)`로 버전을 구분한다. 6nimmt는 기존 속도·배치 예상 값을 읽고 새 범위에 기록한다. Mock은 기존 저장 형식을 읽고 방의 `game`과 코드로 상태를 찾아 서로 다른 어댑터의 상태를 섞지 않는다. Mock 원본 저장소에는 디버그 목적으로 전체 상태가 있다.

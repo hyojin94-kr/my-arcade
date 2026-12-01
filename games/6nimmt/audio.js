@@ -1,4 +1,4 @@
-import { gameAudio } from '../../shared/audio.js';
+import { gameAudio } from '../../shared/audio-core.js';
 
 const notes = {
   boom: [[130,.32],[65,.35]], place: [[420,.08],[180,.09]],

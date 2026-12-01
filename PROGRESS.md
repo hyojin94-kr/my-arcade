@@ -21,3 +21,7 @@ npm run test:sql
 npm run test:sql:draft
 npm run dev -- --port 3000
 ```
+
+## 최종 검증
+
+`d161e9a`를 기준으로 최신 `main`과의 병합, 정적 자산, SQL 자동 적용 경로를 다시 확인했다. 전환기 캐시에서 이전 JavaScript가 이동된 파일을 요청하며 화면이 열리지 않는 문제를 재현해 호환 URL과 새 진입점을 추가했다. [최종 검증과 롤백 절차](docs/arcade-core-release.md)

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gamePreferenceKey, layoutFor, preferences, readStorage, setPreference, writeStorage } from '../shared/preferences.js';
+import { gamePreferenceKey, layoutFor, preferences, readStorage, setPreference, writeStorage } from '../shared/player-preferences.js';
 import { gamePreferences, setGamePreference } from '../games/6nimmt/preferences.js';
 
 test('automatic layout uses viewport, orientation and touch, while manual modes win',()=>{
@@ -30,7 +30,7 @@ test('shared preferences preserve legacy game values and each game writes to its
   assert.deepEqual(gamePreferences(),{speed:650,prediction:true});
   assert.deepEqual(preferences(),{layout:'landscape',sound:false,reactions:false});
   assert.deepEqual(readStorage(gamePreferenceKey('test-game')),{speed:2400,prediction:false});
-  assert.equal(readStorage(legacy).speed,99);
+  assert.equal(readStorage(legacy).speed,650);
   values.set(gamePreferenceKey('6nimmt'),'[1]');
-  assert.deepEqual(gamePreferences(),{speed:1500,prediction:false});
+  assert.deepEqual(gamePreferences(),{speed:650,prediction:true});
 });
