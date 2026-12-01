@@ -738,9 +738,6 @@ summary { cursor: pointer; color: var(--gold); font-weight: 700; }
   .dense-board .card span { font-size:.56rem; }
 }
 
-.house-controls > :not(summary) { margin-block-start:8px; }
-.house-controls fieldset { border:0; padding:0; min-width:0; }
-.house-controls fieldset:disabled { opacity:.65; }
 
 .item-pool small { display:block; margin-left:1.5em; color:var(--muted); }
 .item-pool .lease-option { align-items:flex-start; margin-block:6px; }

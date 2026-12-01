@@ -5,7 +5,7 @@ import { anonymousProfile, setNickname } from './auth.js';
 import { watchSupabaseRoom } from './realtime.js';
 import { createUsageMeter } from './usage.js';
 
-export async function lobbyBackend(mode) {
+export async function lobbyBackend(mode, { signal } = {}) {
   if (mode === 'mock') return (await import('./mock.js')).createMockBackend();
 
   const client = await getSupabase();
@@ -13,7 +13,7 @@ export async function lobbyBackend(mode) {
   async function call(code,method,args,batch=null) {
     usage.record(code,'send',args);
     try {
-      const data = await rpc(client,method,args);
+      const data = await rpc(client,method,args,signal);
       usage.record(code ?? data?.code,'receive',data);
       usage.ack(code,batch);
       return data;
@@ -24,9 +24,9 @@ export async function lobbyBackend(mode) {
   }
   const observe = (code, emoji = false) => (direction,payload) => usage.record(code,direction,payload,{realtime:true,emoji});
   return {
-    list: (game) => rpc(client,'arcade_list_rooms',{ p_game:game }),
-    profile: () => anonymousProfile(client),
-    nickname: name => setNickname(client, name),
+    list: (game) => rpc(client,'arcade_list_rooms',{ p_game:game },signal),
+    profile: () => anonymousProfile(client,signal),
+    nickname: name => setNickname(client,name,signal),
     snapshot: (code, includeMatch = false) => call(code,'arcade_snapshot',{ p_code:code,p_match:includeMatch }),
     command: (action,code,payload={}) => {
       const batch = usage.batch(code,['rematch','withdraw','leave','close'].includes(action));

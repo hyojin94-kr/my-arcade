@@ -1,5 +1,5 @@
-import { ITEMS } from '../games/6nimmt/items.js';
-import { CLASSIC, capacityOptions, penaltyOptions, rowOptions } from '../games/6nimmt/variants.js';
+import { ITEMS } from './item-catalog.js';
+import { CLASSIC, capacityOptions, penaltyOptions, rowOptions } from './variants.js';
 
 const options=(values,current,label=value=>value)=>values.map(value=>
   `<option value="${value ?? ''}" ${value===current?'selected':''}>${label(value)}</option>`).join('');

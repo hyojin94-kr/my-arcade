@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMatch, matchView, submitCard } from '../games/6nimmt/rules.js';
 import { autoInput, driveMatch, latestReplay, penaltyHistory } from '../games/6nimmt/match-events.js';
-import { setClock } from '../shared/play-settings.js';
+import { setClock } from '../games/6nimmt/play-settings.js';
 
 const players = [
   { id:'a', name:'A', level:'human' },

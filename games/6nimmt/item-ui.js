@@ -1,4 +1,4 @@
-import { ITEMS } from './items.js';
+import { ITEMS } from './item-catalog.js';
 import { bull } from './rules.js';
 import { escapeHtml } from '../../shared/dom.js';
 

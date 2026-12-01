@@ -1,6 +1,6 @@
 import { applyItem, ITEMS } from './items.js';
 import { bindItemPanel } from './item-ui.js';
-import { setHousePreset,setupHouseControls } from '../../shared/house-settings.js';
+import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
 import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
@@ -12,7 +12,7 @@ import {
 } from './rules.js';
 import { accent, cardBody, cardTone, createPresenter } from './presentation.js';
 import { autoInput, dealRows, latestReplay, penaltyHistory } from './match-events.js';
-import { animationSpeed, clockOptions, phaseKey, roundOptions } from '../../shared/play-settings.js';
+import { animationSpeed, clockOptions, phaseKey, roundOptions } from './play-settings.js';
 import { gameAudio } from '../../shared/audio.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { lobbyBackend, readMode, roomLink } from '../../shared/lobby.js';
