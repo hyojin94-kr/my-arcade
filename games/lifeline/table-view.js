@@ -44,6 +44,15 @@ export function createTable($) {
     pile.innerHTML = stackCards(lanes[index].anchor,piles[index]);
   }
 
+  function destination(index) {
+    const lane = laneNodes[index];
+    const rect = lane.querySelector('.ll-stack').getBoundingClientRect();
+    const styles = getComputedStyle(lane);
+    const offset = Math.min(3,piles[index].length+1);
+    return {left:rect.left+offset*parseFloat(styles.getPropertyValue('--pile-x')),
+      top:rect.top+offset*parseFloat(styles.getPropertyValue('--pile-y')),width:rect.width};
+  }
+
   function deck(remaining,total) {
     const draw = $('draw-pile');
     draw.dataset.thickness = remaining ? Math.ceil(remaining/total*3) : 0;
@@ -96,7 +105,11 @@ export function createTable($) {
   function updateHand(view,playing,selected) {
     const cards = [...view.hand].sort((a,b) => a-b);
     const held = new Set(cards);
-    for (const card of hand.keys()) if (!held.has(card)) hand.delete(card);
+    for (const [card,node] of hand) {
+      if (held.has(card)) continue;
+      node.remove();
+      hand.delete(card);
+    }
     const nodes = cards.map(card => {
       if (!hand.has(card)) {
         const node = document.createElement('button');
@@ -136,6 +149,10 @@ export function createTable($) {
     }
   }
 
-  return {ensure,reset,land,deck,updateSeats,updateHand,highlights,preview,
+  return {ensure,reset,land,deck,destination,updateSeats,updateHand,highlights,preview,
+    handNodes:() => hand,
+    handPositions:() => new Map([...hand].map(([card,node]) => [card,node.getBoundingClientRect()])),
+    arrivals(cards) { for (const card of cards) hand.get(card)?.setAttribute('data-arriving',''); },
+    clearArrival() { for (const node of hand.values()) delete node.dataset.arriving; },
     card:card => hand.get(card), lane:index => laneNodes[index], seat:index => seats.get(index)};
 }

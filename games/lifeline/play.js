@@ -2,10 +2,11 @@ import { localGameTesting } from '../../shared/local-game-testing.js';
 import { SIGNALS, newMatch, applyAction, projection, placement, auditState, canEnd, hasCapacity, minimumToEnd, expireTurn } from './rules.js';
 import { cardCount,lanesFor,readRules } from './settings.js';
 import { mountRules,summarizeRules } from './rule-form.js';
-import { cardFace } from './table-cards.js';
 import { createTable } from './table-view.js';
 import { installDrag } from './table-drag.js';
 import { mockPileIntent } from './table-intent.js';
+import { tableTransitions } from './table-transitions.js';
+import { createTableMotion } from './table-motion.js';
 import { automatedAction, chooseMove } from './npc.js';
 import { tableAudio } from './audio.js';
 import { bindLayout, gamePreferenceKey, preferences, readStorage, setPreference, writeStorage } from '../../shared/player-preferences.js';
@@ -57,12 +58,25 @@ const signalDialog = $('signal-dialog');
 let reactions, reactionMatch, serverOffset = 0, replayStep = 0;
 let replayEvents = [];
 let intent, dragCard = null, dragLane = null;
-const ghosts = new Map();
+const origins = new Map();
+let resyncing = false, paintedResult;
+const placementSound = ({kind}) => audio.play(kind==='forward' ? 'place' : kind);
+const effects = createTableMotion({board,drawStack:$('draw-stack'),duration:motion,
+  onPlace:placementSound,onDraw:() => audio.play('deal'),onIdle:() => {
+    if (!view) return;
+    board.deck(view.remaining,cardCount(view.settings));
+    if (view.result) finishResult();
+  },
+});
 
 function stopEffects() {
-  for (const [animation,node] of ghosts) { animation.cancel(); node?.remove(); }
-  ghosts.clear();
+  effects.clear();
   drag.reset();
+  origins.clear();
+  if (!view) return;
+  board.reset(view);
+  board.deck(view.remaining,cardCount(view.settings));
+  if (view.result && !$('arena').hidden) finishResult();
 }
 signal.addEventListener('abort', () => {
   clearTimeout(npcTimer);
@@ -88,14 +102,19 @@ for (const key of ['motion','volume','assist','hints','contrast']) {
     settings[key] = field.type==='checkbox' ? field.checked : field.type==='range' ? Number(field.value) : field.value;
     document.documentElement.toggleAttribute('data-link-contrast',settings.contrast);
     persistPrefs();
+    if (key==='motion' && !motion()) stopEffects();
     if (view && !view.result) render();
   });
 }
 document.documentElement.toggleAttribute('data-link-contrast',settings.contrast);
 $('online-preview').hidden = !localGameTesting;
 
+let scene = 'home';
 const setScene = target => {
+  if (scene===target) return;
+  scene = target;
   for (const id of ['home','tutorial','arena','result']) $(id).hidden = id!==target;
+  window.scrollTo({top:0,behavior:'instant'});
 };
 const names = () => [...$('seat-fields').querySelectorAll('.ll-setup-seat')].map(row => ({
   name:row.querySelector('input').value.trim(),
@@ -134,26 +153,11 @@ function startLocal(players, rules = settings.rules) {
   cover = players.filter(player => player.level==='human').length>1;
   audio.play('shuffle');
   setScene('arena');
-  accept(projection(state,human()));
-  showDeal(true);
+  accept(localView());
 }
-function showDeal(shuffle = false) {
-  if (!motion()) return;
-  const elements = [...$('hand').children];
-  for (const [index,node] of elements.entries()) {
-    const start = shuffle ? `translate(${(index%2 ? 1 : -1)*13}px,12px) rotate(${index%2 ? 5 : -5}deg) rotateY(110deg)` : 'translateY(9px) rotateY(110deg)';
-    trackEffect(node,[{opacity:0,transform:start},{opacity:1,transform:'none'}],
-      { duration:motion()*.83,delay:index*18,easing:'ease-out',fill:'backwards' });
-  }
-}
-function trackEffect(node, frames, timing, temporary = false) {
-  const animation = node.animate(frames,timing);
-  ghosts.set(animation,temporary ? node : null);
-  animation.finished.catch(() => {}).finally(() => {
-    ghosts.delete(animation);
-    if (temporary) node.remove();
-  });
-  return animation;
+function localView() {
+  const humans = state.players.filter(player => player.level==='human');
+  return projection(state,humans.length===1 ? humans[0].id : human());
 }
 function recordResult(next) {
   const old = readStorage(recordsKey).recent;
@@ -183,6 +187,12 @@ function paintResult() {
   renderReplay();
   $('rematch').hidden = Boolean(room && room.host!==room.viewer);
 }
+function finishResult() {
+  if (paintedResult===view.id) return;
+  paintedResult = view.id;
+  paintResult();
+  audio.play(view.result);
+}
 function renderReplay() {
   const tops = [...view.tops];
   for (const event of replayEvents.slice(replayStep).reverse()) tops[event.lane] = event.previous;
@@ -209,11 +219,9 @@ function render() {
     ${rules.charging ? `<span class="ll-stat">충전 <strong>${view.charge}/${rules.maxCharge}</strong></span>` : ''}
     <span class="ll-stat">제출 <strong>${view.history.length}/${cardCount(rules)}</strong></span>
     ${rules.timed ? '<span class="ll-stat" id="deadline"></span>' : ''}`;
-  if (board.ensure(view)) board.reset(view);
   const localHuman = state?.players.findIndex(player => player.level==='human');
   const bottom = view.own>=0 ? view.own : state && view.players[view.seat].level==='human' ? view.seat : localHuman ?? view.seat;
   board.updateSeats(view,bottom);
-  board.deck(view.remaining,cardCount(rules));
   highlight();
   $('last-event').innerHTML = last ? label(last) : '배치할 카드를 고르세요.';
   const minimum = minimumToEnd(view,view.players[view.seat].count);
@@ -236,25 +244,58 @@ function render() {
   paintClock(false);
 }
 function accept(next) {
-  if (signal.aborted) return;
-  if (view?.id===next.id && view.version>next.version) return;
+  if (signal.aborted || view?.id===next.id && view.version>next.version) return;
   const previous = view;
-  if (previous && (next.id!==previous.id || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length)) {
+  const continuing = previous?.id===next.id && !resyncing;
+  if (previous && (!continuing || next.result || next.turn!==previous.turn || next.history.length!==previous.history.length)) {
     intent?.clear();
     if (dragCard!==null && (!next.hand.includes(dragCard) || next.turn!==previous.turn)) drag.cancel();
   }
-  if (!previous || next.id!==previous.id || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
+  if (!continuing || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
   view = next;
   store();
-  if (next.result) {
-    paintResult();
-    if (previous?.result!==next.result) audio.play(next.result);
-  } else {
-    if (previous?.turn && previous.turn!==next.turn) audio.play('end');
-    if (board.ensure(next) || previous?.history.length!==next.history.length) board.reset(next);
-    render();
-    scheduleNPC();
+  const total = cardCount(next.settings);
+  const before = continuing && motion() ? board.handPositions() : null;
+  let steps = continuing ? tableTransitions(previous,next) : [];
+  for (const step of steps) {
+    if (step.type!=='place') continue;
+    const {card,seat} = step.event;
+    step.origin = origins.get(card) ?? (seat===previous.own ? before?.get(card) : null);
+    origins.delete(card);
   }
+  if (!continuing || !motion()) {
+    if (!continuing || effects.pending) {
+      effects.clear();
+      board.reset(next);
+    } else {
+      for (const step of steps) if (step.type==='place') board.land(step.event);
+    }
+    board.deck(next.remaining,total);
+    if (steps.length) {
+      const last = steps.findLast(step => step.type==='place');
+      if (last) placementSound(last.event);
+      if (steps.some(step => step.type==='draw')) audio.play('deal');
+    }
+    steps = [];
+  } else if (steps.length && steps.length+effects.waiting>14) {
+    // A long catch-up starts at the last few public actions instead of replaying a round.
+    effects.clear();
+    steps = steps.slice(-8);
+    const actions = steps.filter(step => step.type==='place').length;
+    board.reset({...next,history:next.history.slice(0,next.history.length-actions)});
+    const replayDraws = steps.reduce((sum,step) => sum+(step.type==='draw' ? step.count : 0),0);
+    board.deck(next.remaining+replayDraws,total);
+  }
+  resyncing = false;
+  if (next.result && !steps.length && !effects.pending) { finishResult(); return; }
+  if (previous?.turn && previous.turn!==next.turn) audio.play('end');
+  render();
+  if (steps.length) {
+    board.arrivals(steps.flatMap(step => step.type==='draw' ? step.faces : []));
+    effects.append(steps,total);
+  } else if (!effects.pending) board.deck(next.remaining,total);
+  if (before && next.own===previous.own) effects.reflow(before,board.handNodes());
+  scheduleNPC();
 }
 function scheduleNPC() {
   clearTimeout(npcTimer);
@@ -265,29 +306,12 @@ function scheduleNPC() {
     perform(action.type,action,player.id);
   },motion() ? Math.min(390,motion()) : 0);
 }
-function animate(from, card, lane, kind) {
-  const target = $('lanes').querySelector(`[data-lane="${lane}"]`);
-  if (!from || !target || !motion()) return;
-  const to = target.querySelector('.ll-top').getBoundingClientRect();
-  const node = document.createElement('span');
-  node.className = String(card).length>2 ? 'll-ghost ll-wide' : 'll-ghost';
-  node.innerHTML = cardFace(card);
-  node.setAttribute('aria-hidden','true');
-  Object.assign(node.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px'});
-  document.body.append(node);
-  const effect = trackEffect(node,[
-    {transform:'translate(0,0) rotate(-4deg) scale(1)',opacity:1},
-    {transform:`translate(${to.left+(to.width-from.width)/2-from.left}px,${to.top+(to.height-from.height)/2-from.top}px) rotate(0) scale(.84)`,opacity:.25},
-  ],{duration:motion(),easing:'cubic-bezier(.23,.67,.25,1)'},true);
-  effect.finished.then(() => {
-    if (kind==='return' && document.contains(target)) trackEffect(target,[{filter:'brightness(1.7)'},{filter:'brightness(1)'}],{duration:motion()});
-  },() => {});
-}
 async function perform(type, payload = {}, actor = human(), origin) {
   if (!view || view.result || busy || (!actor && type!=='pulse')) return;
-  const from = type==='place' ? origin ?? board.card(payload.card)?.getBoundingClientRect() : null;
   const oldTurn = view.turn;
   if (state && state.deadline!==null && state.deadline<=now()) { paintClock(); return; }
+  const from = type==='place' && actor===human() ? origin ?? board.card(payload.card)?.getBoundingClientRect() : null;
+  if (from) origins.set(payload.card,from);
   feedback();
   try {
     if (room) {
@@ -302,22 +326,13 @@ async function perform(type, payload = {}, actor = human(), origin) {
       applyAction(state,actor,{...payload,type,version:view.version},now());
       if (state.turn!==oldTurn) {
         cover = seats.filter(p => p.level==='human').length>1 && state.players[state.seat].level==='human';
-        audio.play('deal');
       }
-      accept(projection(state,human()));
-      if (state.turn!==oldTurn && !state.result) showDeal();
+      accept(localView());
     }
-    if (type==='place') {
-      selected = null;
-      const event = view.history.findLast(e => e.card===payload.card);
-      if (event) {
-        animate(from,payload.card,payload.lane,event.kind);
-        audio.play(event.kind==='forward' ? 'place' : event.kind);
-      }
-      if (!view.result && !cover) board.lane(payload.lane)?.focus({preventScroll:true});
-    }
+    if (type==='place' && !view.result && !cover && from) board.lane(payload.lane)?.focus({preventScroll:true});
     return true;
   } catch (error) {
+    if (from) origins.delete(payload.card);
     if (!signal.aborted) { feedback(error.message); audio.play('wrong'); }
     if (room && !signal.aborted) refresh?.();
   } finally { busy = false; }
@@ -326,7 +341,8 @@ function choose(card, focus = true) {
   selected = selected===card ? null : card;
   audio.play('select');
   feedback();
-  render();
+  board.updateHand(view,playing(),selected);
+  highlight();
   if (focus) $('hand').querySelector(`[data-card="${card}"]`)?.focus();
 }
 function place(lane, card = selected, origin) {
@@ -359,6 +375,7 @@ const drag = installDrag({hand:$('hand'),signal,duration:motion,
   drop:(card,lane,origin) => place(lane,card,origin),
 });
 on(window,'pagehide',() => { stopEffects(); intent?.close(); intent = null; });
+on(document,'visibilitychange',() => { if (document.hidden) { drag.cancel(); intent?.clear(); } });
 on($('arena'),'keydown',event => {
   if (selected!==null && /^[1-9]$/.test(event.key) && view.own===view.seat && hasCapacity(view) && Number(event.key)<=view.settings.lines) {
     event.preventDefault();
@@ -376,7 +393,7 @@ on($('hint'),'click',() => {
 });
 on($('reveal'),'click',() => {
   cover = false;
-  accept(projection(state,human()));
+  accept(localView());
   $('hand').querySelector('button')?.focus();
 });
 function openSignals() {
@@ -429,8 +446,7 @@ function paintClock(active = true) {
   if (room) { if (connected || mode==='mock') perform('pulse'); return; }
   if (!expireTurn(state,now())) return;
   cover = !state.result && seats.filter(player => player.level==='human').length>1 && state.players[state.seat].level==='human';
-  accept(projection(state,human()));
-  if (!state.result) showDeal();
+  accept(localView());
 }
 
 function initializeHome() {
@@ -459,7 +475,7 @@ function initializeHome() {
     seats = state.players;
     cover = seats.filter(p => p.level==='human').length>1 && state.players[state.seat].level==='human';
     setScene('arena');
-    accept(projection(state,human()));
+    accept(localView());
   });
 }
 
@@ -504,7 +520,7 @@ async function online() {
       refresh = reconcile(() => backend.snapshot(code,true),handleRoom,failed,() => !signal.aborted);
       unwatch = backend.watch(room,refresh,status => {
         connected = status;
-        if (!status) { intent?.clear(); stopEffects(); }
+        if (!status) { resyncing = true; intent?.clear(); stopEffects(); }
         if (view && !view.result) render();
       },() => location.assign(lobbyURL()));
       const renew = () => { if (mode==='online' && connected && !document.hidden) perform('pulse'); };
@@ -514,7 +530,7 @@ async function online() {
         on(window,'online',renew);
         if (!room.match.result) await perform('pulse');
       }
-      on(window,'pageshow',event => { if (event.persisted) { refresh(); renew(); } });
+      on(window,'pageshow',event => { if (event.persisted) { resyncing = true; refresh(); renew(); } });
     }
   } catch (error) {
     if (error.code==='PT410') location.assign(lobbyURL());
