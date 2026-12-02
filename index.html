@@ -14,7 +14,7 @@
       <a class="brand" href="./" aria-label="MY ARCADE 홈"><span class="brand-icon" aria-hidden="true">✦</span> MY <strong>ARCADE</strong></a>
       <nav aria-label="주 메뉴">
         <a class="nav-current" href="./" aria-current="page">게임 목록</a>
-        <a href="./lobby.html">온라인 대기실</a>
+        <a class="button secondary" href="./lobby.html">대기실 보기</a>
       </nav>
     </div>
   </header>
@@ -23,10 +23,22 @@
       <h1>게임 아케이드</h1>
       <p>혼자서도, 친구와도. 브라우저에서 바로 플레이하세요.</p>
     </div>
-    <section class="hero" id="featured" aria-label="추천 게임"></section>
+    <section class="featured-carousel" id="featured" aria-label="추천 게임">
+      <div class="featured-track"></div>
+      <div class="featured-controls" hidden>
+        <button type="button" class="button secondary" data-step="-1" aria-label="이전 추천 게임">←</button>
+        <output aria-label="현재 추천 게임"></output>
+        <button type="button" class="button secondary" data-step="1" aria-label="다음 추천 게임">→</button>
+      </div>
+    </section>
     <section class="library" aria-labelledby="library-heading">
       <div class="section-heading"><h2 id="library-heading">게임 컬렉션</h2><span id="count"></span></div>
       <div class="game-grid" id="games"></div>
+    </section>
+    <section class="library" id="home-rooms" aria-labelledby="rooms-heading">
+      <div class="section-heading"><h2 id="rooms-heading">공개 게임방</h2><button type="button" class="button secondary">새로고침</button></div>
+      <p class="muted" role="status"></p>
+      <ul class="home-room-list"></ul>
     </section>
   </main>
   <footer class="site-footer"><div class="shell"><span class="footer-brand">✦ MY ARCADE</span><span>브라우저 게임 컬렉션</span></div></footer>

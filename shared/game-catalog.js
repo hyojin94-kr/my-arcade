@@ -34,7 +34,7 @@ export const games = [
     description:'배치 줄과 턴 규칙을 고르고 협력해 팀의 숫자 카드를 모두 비우세요.',
     path:'./games/lifeline/',
     tutorial:'./games/lifeline/?tutorial=1',
-    thumbnail:'./games/lifeline/cover.svg',
+    thumbnail:'./games/lifeline/cover.webp',
     modes:{single:true,local:true,online:true},
     npc:true,
     loadLobby:() => import('../games/lifeline/lobby-options.js'),

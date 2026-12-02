@@ -204,3 +204,11 @@ nav a { padding-block: .75rem; }
 .house-controls > :not(summary) { margin-block-start:8px; }
 .house-controls fieldset { border:0; padding:0; min-width:0; }
 .house-controls fieldset:disabled { opacity:.65; }
+
+.featured-track { display:grid; overflow:hidden; border-radius:var(--radius,18px); }
+.featured-track > .hero { grid-area:1 / 1; min-width:0; }
+.featured-controls { display:flex; align-items:center; justify-content:center; gap:.75rem; margin-block-start:.65rem; }
+.featured-controls:not([hidden]) output { min-width:4ch; text-align:center; font-variant-numeric:tabular-nums; }
+.home-room-list { display:grid; gap:.45rem; padding:0; list-style:none; }
+.home-room-list .directory-room { display:flex; align-items:center; justify-content:space-between; gap:.65rem; padding:.75rem 1rem; border:1px solid var(--line); border-radius:10px; }
+.home-room-list small { display:block; color:var(--muted); overflow-wrap:anywhere; }
