@@ -14,23 +14,33 @@
 .insight-cards { display: none; }
 
 :root[data-skin="walnut"] {
-  --bg: #1b110c;
-  --panel: #302018;
-  --line: #856045;
+  --bg: #121110;
+  --panel: #211d1a;
+  --raised: #2d2722;
+  --line: #71573c;
   --gold: #ebcc9d;
+  --muted: #d0bfaa;
+  --walnut-recess: #191613;
+  --walnut-control: linear-gradient(155deg,#393027,#231d18);
+  --walnut-control-edge: #98734b;
+  accent-color: var(--gold);
 }
 [data-skin="walnut"] body {
-  background: linear-gradient(180deg,#1c110b9c,#180e09d4),url("./assets/skins/walnut/background.webp") center / 424px auto repeat;
+  background: radial-gradient(ellipse at 50% 26%,#2c2723 0%,#1a1816 52%,var(--bg) 85%) fixed var(--bg);
 }
 [data-skin="walnut"] :is(#game .board,#replay-dialog .board) {
   border-color: transparent;
   border-radius: 0;
   border-image: url("./assets/skins/walnut/table-frame.webp") 32 / 12px / 0 stretch;
   background: linear-gradient(160deg,#3b23162a,#190c0755),url("./assets/skins/walnut/table.webp") center / 406px auto repeat;
-  box-shadow: 0 10px 20px #100805b0;
+  box-shadow: 0 12px 26px #0c0908c2, 0 3px 7px #0c0908b3;
 }
 [data-skin="walnut"] .board::before { content: none; }
 [data-skin="walnut"] #game .row:not(.penalty,.target) { background: #180c0926; }
+[data-skin="walnut"] #game .row.target:not(.penalty) {
+  background: radial-gradient(ellipse,#a8753545,#261a1226);
+}
+[data-skin="walnut"] .empty { background-color: #1b120d30; }
 [data-skin="walnut"] .empty:not(.slot-target,.prediction-slot) {
   border-color: #e3a96e23;
   box-shadow: none;
@@ -81,10 +91,53 @@
   background-image: linear-gradient(112deg,transparent 30%,#eac48828 49%,transparent 65%), var(--walnut-face);
 }
 
-[data-skin="walnut"] :is(.site-header,.panel,.game-dialog,#replay-dialog,#item-form,#item-insight,.countdown,.item-banner,.compact-phase) {
-  background-color: var(--panel);
-  background-image: none;
+[data-skin="walnut"] :is(.site-header,.panel,.game-dialog,#replay-dialog,#item-form,#item-insight,.countdown,.item-banner,.compact-phase,#round-banner) {
+  background: var(--panel);
 }
-[data-skin="walnut"] .item-token:not([aria-disabled="true"]) {
-  background: linear-gradient(#452b1d,#2e1a12);
+[data-skin="walnut"] :is(.game-dialog,#replay-dialog)::backdrop { background: #100d0bd1; }
+[data-skin="walnut"] :is(.seat,.revealed,.podium-place,.brand-icon,.button.secondary,.item-token) {
+  background: var(--walnut-control);
+  border-color: var(--walnut-control-edge);
+  box-shadow: inset 0 1px #ebcc9d24, 0 3px 7px #0005;
+}
+[data-skin="walnut"] :is(.button.secondary,.item-token):hover { border-color: var(--gold); }
+[data-skin="walnut"] .item-token[aria-disabled="true"] {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--walnut-recess);
+}
+[data-skin="walnut"] input:not([type="checkbox"]),
+[data-skin="walnut"] select {
+  background: var(--walnut-recess);
+  border-color: var(--walnut-control-edge);
+  color: var(--text);
+}
+[data-skin="walnut"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='m1 2 6 5 6-5' fill='none' stroke='%23ebcc9d' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-position: right .55rem center;
+  background-size: 12px auto;
+  background-repeat: no-repeat;
+}
+[data-skin="walnut"] option {
+  background-color: var(--walnut-recess);
+  color: var(--text);
+}
+[data-skin="walnut"] option:checked { background-color: #604529; }
+[data-skin="walnut"] :is(.turn-order,.own-tag,.seat-reaction,.seat-item-state,.item-cast-logo,.item-glyph,.item-cross) {
+  background-color: var(--walnut-recess);
+}
+[data-skin="walnut"] .item-cross {
+  box-shadow: inset 0 0 0 2px var(--walnut-recess), inset 0 0 0 3px currentColor;
+}
+[data-skin="walnut"] [data-item-target] { outline-color: #ebbd7b; }
+[data-skin="walnut"] .revealed[data-own] { box-shadow: inset 0 -3px #b58e57; }
+[data-skin="walnut"] .awards .place-1 {
+  background: radial-gradient(ellipse at top,#80603d66,transparent 70%),var(--raised);
+  border-color: var(--gold);
+}
+[data-skin="walnut"] #board::after {
+  background: radial-gradient(ellipse at 35% 40%,#41302570,transparent 65%),linear-gradient(130deg,#100d0bea,#251c16dc);
+}
+[data-skin="walnut"] #item-controls[data-sealed] {
+  background: repeating-linear-gradient(137deg,transparent 0 11px,#bf946c26 12px 13px);
 }
