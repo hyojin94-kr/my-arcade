@@ -65,7 +65,8 @@ with sync_playwright() as runner:
             local.locator('#end-turn').click()
         local.locator(f'[data-card="{card}"]').click()
         local.locator('[data-lane="0"]').click()
-    expect(local.locator('#result-title')).to_have_text('모든 연결 완성')
+    expect(local.locator('#result-title')).to_have_text('생존 성공')
+    expect(local.locator('#arena')).to_be_visible()
     expect(local.locator('#result-detail')).to_contain_text('4/4장 제출')
 
     timed = watch(browser.new_page())

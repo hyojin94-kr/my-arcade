@@ -4,7 +4,14 @@ export const DEFAULT_RULES = Object.freeze({
   rise:'strict',fall:'strict',reverse:true,reverseGap:6,reverseMode:'within',
   relayParity:'different',relayGap:12,min:1,max:3,unlimited:false,emptyMin:1,turnEnd:'manual',
   charging:true,initialCharge:1,maxCharge:3,chargeGain:'relay',reverseCost:true,
-  signaling:true,signalLimit:1,timed:false,seconds:60,
+  signaling:true,signalLimit:1,timed:false,seconds:60,cardCounting:false,
+});
+
+export const CLASSIC_COOP_RULES = Object.freeze({
+  ...DEFAULT_RULES,first:2,last:99,handSizes:Object.freeze([8,7,6,6,6]),
+  lines:4,rises:2,falls:2,relay:false,anchors:Object.freeze([1,1,100,100]),
+  reverseGap:10,reverseMode:'exact',min:2,unlimited:true,
+  charging:false,reverseCost:false,signalLimit:20,
 });
 
 const integer = (value, min, max) => Number.isInteger(value) && value>=min && value<=max;
@@ -33,14 +40,14 @@ export function readRules(options = {}, players = 1) {
   const {
     first,last,handSizes,refill,lines,rises,falls,relay,anchors,rise,fall,reverse,reverseGap,reverseMode,
     relayParity,relayGap,min,max,unlimited,emptyMin,turnEnd,charging,initialCharge,maxCharge,chargeGain,
-    reverseCost,signaling,signalLimit,timed,seconds,
+    reverseCost,signaling,signalLimit,timed,seconds,cardCounting,
   } = rules;
   requireRule(integer(first,-999,999) && integer(last,first,999),'카드 범위는 -999부터 999까지 오름차순으로 입력하세요.');
   requireRule(Array.isArray(handSizes) && handSizes.length===5 && handSizes.every(size => integer(size,1,30)),
     '1–5인 초기 손패에 각각 1–30장을 입력하세요.');
   requireRule(integer(players,1,5) && handSizes[players-1]*players<=cardCount(rules),'선택한 인원에게 나눠 줄 카드가 부족합니다.');
   requireRule(choices(refill,'end','immediate','empty') && choices(turnEnd,'manual','automatic'),'보충과 턴 종료 방식을 확인하세요.');
-  requireRule([relay,reverse,unlimited,charging,reverseCost,signaling,timed].every(value => typeof value==='boolean'),'규칙 스위치를 확인하세요.');
+  requireRule([relay,reverse,unlimited,charging,reverseCost,signaling,timed,cardCounting].every(value => typeof value==='boolean'),'규칙 스위치를 확인하세요.');
   requireRule(integer(lines,1,9) && integer(rises,0,9) && integer(falls,0,9) && rises+falls+Number(relay)===lines,
     '상승, 하강, 교차 줄의 합이 전체 줄 수와 같아야 합니다.');
   requireRule(Array.isArray(anchors) && anchors.length===lines && anchors.every(value => integer(value,-1000,1000)),

@@ -63,7 +63,15 @@ function refill(state) {
   while (state.deck.length && hand.length<state.settings.handSizes[state.players.length-1]) hand.push(state.deck.pop());
 }
 
+function signalStats(state) {
+  if (state.signalStats) return state.signalStats;
+  const counts = state.players.map(() => 0);
+  for (const {seat} of state.signals) counts[seat]++;
+  return {counts,complete:state.turn<=2};
+}
+
 function endTurn(state, now) {
+  state.signalStats ??= signalStats(state);
   if (state.settings.refill==='end' || state.settings.refill==='empty' && !state.hands[state.seat].length) refill(state);
   do { state.seat = (state.seat+1)%state.players.length; } while (!state.hands[state.seat].length);
   state.turn++;
@@ -88,6 +96,8 @@ export function applyAction(state, player, action, now = 0) {
     if (state.signals.filter(signal => signal.seat===seat && signal.turn===state.turn).length>=settings.signalLimit) {
       throw new Error(`한 턴에 신호를 ${settings.signalLimit}회 보낼 수 있습니다.`);
     }
+    state.signalStats ??= signalStats(state);
+    state.signalStats.counts[seat]++;
     state.signals.push({seat,key,lane,turn:state.turn});
   } else {
     if (seat!==state.seat) throw new Error('현재 차례인 좌석만 진행할 수 있습니다.');
@@ -132,11 +142,14 @@ export function expireTurn(state, now = 0) {
 export function projection(state, viewer) {
   const {id,version,players,hands,seat,placed,turn,tops,charge,history,signals,settings,result,started,ended,deadline} = state;
   const own = players.findIndex(p => p.id===viewer);
+  const finished = result===null ? {} : {
+    finalHands:hands.map(hand => [...hand].sort((a,b) => a-b)),signalStats:structuredClone(signalStats(state)),
+  };
   return {
     id,version,players:players.map((player,i) => ({...player,count:hands[i].length})),
     seat,placed,turn,tops:[...tops],charge,history:history.map(event => ({...event})),
     signals:signals.map(entry => ({...entry})),settings:{...settings,handSizes:[...settings.handSizes],anchors:[...settings.anchors]},
-    result,started,ended,deadline,remaining:state.deck.length,own,hand:own<0 ? [] : [...hands[own]],
+    result,started,ended,deadline,remaining:state.deck.length,own,hand:own<0 ? [] : [...hands[own]],...finished,
   };
 }
 

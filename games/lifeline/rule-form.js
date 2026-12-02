@@ -1,7 +1,7 @@
 import { escapeHtml } from '../../shared/dom.js';
 import { readStorage,writeStorage } from '../../shared/player-preferences.js';
 import { selectOptions } from '../../shared/select-options.js';
-import { DEFAULT_RULES,cardCount,lanesFor,readRules } from './settings.js';
+import { CLASSIC_COOP_RULES,DEFAULT_RULES,cardCount,lanesFor,readRules } from './settings.js';
 
 const presetKey = 'my-arcade:lifeline:presets:v1';
 const range = (label,min,max) => ({label,min,max});
@@ -30,6 +30,7 @@ const groups = [
     chargeGain:choice('충전 획득',{relay:'교차 배치',forward:'일반 배치',any:'모든 배치'}),reverseCost:toggle('역방향 배치 시 충전 사용'),
     signaling:toggle('협력 신호'),signalLimit:range('좌석당 턴별 신호 횟수',1,20),
     timed:toggle('턴 제한시간'),seconds:range('제한시간(초)',5,600),
+    cardCounting:{...toggle('카드 카운팅 (초보자 보조)'),description:'이미 테이블에 배치된 숫자 카드를 자동으로 기록하여 경기 중 확인할 수 있습니다.'},
   }],
 ];
 
@@ -39,7 +40,8 @@ const numberField = (label,key,value,min,max) =>
 function ruleField(key,spec) {
   const {label,options,min,max} = spec;
   if (options) return `<label class="field">${label}<select data-rule="${key}">${selectOptions(options,DEFAULT_RULES[key])}</select></label>`;
-  if (spec.toggle) return `<label><input type="checkbox" data-rule="${key}"> ${label}</label>`;
+  if (spec.toggle) return `<label><input type="checkbox" data-rule="${key}"> ${label}
+    ${spec.description ? `<br><small class="muted">${spec.description}</small>` : ''}</label>`;
   return numberField(label,key,DEFAULT_RULES[key],min,max);
 }
 
@@ -98,7 +100,9 @@ export function mountRules(container,initial,playerCount,changed) {
     renderAnchors(rules.anchors);
   }
   function refreshPresets(index = '') {
-    selected.innerHTML = selectOptions([['','기본 프리셋'],...presets().map(({name},i) => [String(i),name])],String(index));
+    const builtin = selectOptions([['','기본 규칙'],['classic','클래식 협력']],String(index));
+    const personal = selectOptions(presets().map(({name},i) => [String(i),name]),String(index));
+    selected.innerHTML = `<optgroup label="기본 제공">${builtin}</optgroup>${personal ? `<optgroup label="개인 프리셋">${personal}</optgroup>` : ''}`;
   }
   function replace(rules) {
     fill(rules);
@@ -111,8 +115,8 @@ export function mountRules(container,initial,playerCount,changed) {
     changed?.();
   });
   container.querySelector('[data-preset-load]').onclick = () => {
-    const item = selected.value==='' ? null : presets()[Number(selected.value)];
-    replace(item?.rules ?? DEFAULT_RULES);
+    const item = /^\d+$/.test(selected.value) ? presets()[Number(selected.value)] : null;
+    replace(item?.rules ?? (selected.value==='classic' ? CLASSIC_COOP_RULES : DEFAULT_RULES));
     name.value = item?.name ?? '';
     status('프리셋을 불러왔습니다.');
   };
@@ -153,6 +157,6 @@ export function summarizeRules(rules) {
     ...(rules.relay ? [`교차 ${values.relayParity} · 최대 차이 ${rules.relayGap}`] : []),
     `턴 최소 ${rules.min}장 · 최대 ${rules.unlimited ? '제한 없음' : `${rules.max}장`} · 덱 소진 후 최소 ${rules.emptyMin}장 · ${values.turnEnd}`,
     `충전 ${rules.charging ? `초기 ${rules.initialCharge}, 최대 ${rules.maxCharge}, ${values.chargeGain} 시 획득, 역방향 소모 ${values.reverseCost}` : '꺼짐'}`,
-    `협력 신호 ${rules.signaling ? `좌석당 턴별 ${rules.signalLimit}회` : '꺼짐'} · 제한시간 ${rules.timed ? `${rules.seconds}초` : '꺼짐'}`,
+    `협력 신호 ${rules.signaling ? `좌석당 턴별 ${rules.signalLimit}회` : '꺼짐'} · 제한시간 ${rules.timed ? `${rules.seconds}초` : '꺼짐'} · 카드 카운팅 ${values.cardCounting}`,
   ];
 }
