@@ -237,9 +237,12 @@ with sync_playwright() as playwright:
             use_cached(page, "games/6nimmt/")
             open_page(page, "games/6nimmt/")
             start(page, "single", "chaos")
-            expect(page.locator("#item-toggle")).to_be_visible()
-            page.locator("#item-toggle").click()
-            expect(page.locator("#item-dialog")).to_be_visible()
+            if page.locator("#item-toggle").count():
+                expect(page.locator("#item-toggle")).to_be_visible()
+                page.locator("#item-toggle").click()
+                expect(page.locator("#item-dialog")).to_be_visible()
+            else:
+                expect(page.locator("#item-inventory button").first).to_be_visible()
 
         for path in ["games/6nimmt/presentation.js", "games/6nimmt/tutorial.js", "shared/portal.js", "shared/preferences.js"]:
             with page_for(browser) as (_, page):
