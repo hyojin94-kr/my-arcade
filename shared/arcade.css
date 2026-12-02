@@ -205,6 +205,8 @@ nav a { padding-block: .75rem; }
 .house-controls fieldset { border:0; padding:0; min-width:0; }
 .house-controls fieldset:disabled { opacity:.65; }
 
+.featured-carousel:has(.featured-track) { display:block; min-height:0; overflow:visible; border:0; background:none; box-shadow:none; }
+.featured-carousel:has(.featured-track)::before,.featured-carousel:has(.featured-track)::after { content:none; }
 .featured-track { display:grid; overflow:hidden; border-radius:var(--radius,18px); }
 .featured-track > .hero { grid-area:1 / 1; min-width:0; }
 .featured-controls { display:flex; align-items:center; justify-content:center; gap:.75rem; margin-block-start:.65rem; }
