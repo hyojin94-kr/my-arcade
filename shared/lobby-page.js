@@ -271,7 +271,7 @@ function apply(next) {
   if (signal.aborted || room && (next.id !== room.id || next.revision < room.revision)) return;
   maintainFinished(next);
   if (!room || next.revision !== room.revision) {
-    const enteringGame = room?.status === 'waiting' && next.status === 'playing';
+    const enteringGame = room?.status === 'waiting' && (next.status === 'playing' || next.game==='lifeline' && next.status==='finished');
     room = next;
     if (draft && (next.host !== next.viewer || draft.humans < next.members.length || next.status !== 'waiting')) draft = null;
     if (enteringGame) {

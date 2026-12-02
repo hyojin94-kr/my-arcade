@@ -221,6 +221,8 @@ with sync_playwright() as runner:
     assert legacy['game']=='6nimmt'
     assert request(host,'/rest/v1/rpc/arcade_command',{'p_action':'join','p_code':legacy['code'],
         'p_payload':{'game':'lifeline'}})['status']!=200
+    assert request(host,'/rest/v1/rpc/arcade_command',{'p_action':'close','p_code':legacy['code'],
+        'p_payload':{'game':'6nimmt','confirmation':legacy['code']}})['status']==200
     result_room = request(host,'/rest/v1/rpc/arcade_command',{'p_action':'create','p_code':None,
         'p_payload':{'game':'lifeline','humans':1,'rules':{'first':1,'last':1,'handSizes':[1,1,1,1,1],
            'lines':9,'rises':4,'falls':4,'anchors':[0,0,0,0,0,2,2,2,2]}}})['data']
@@ -244,6 +246,54 @@ with sync_playwright() as runner:
     expect(host.locator('#result')).to_be_visible()
     host.locator('#rematch').click()
     expect(host.locator('#ready')).to_be_visible()
+    assert result_action('close',{'confirmation':result_code})['status']==200
+
+    # The smaller held card blocks the next mandatory placement on a single falling lane.
+    rules = {'first':1,'last':6,'handSizes':[2,2,1,1,1],'lines':1,'rises':0,'falls':1,'relay':False,
+        'anchors':[7],'min':2,'max':2,'reverse':False,'cardCounting':True}
+    blocked = request(host,'/rest/v1/rpc/arcade_command',{'p_action':'create','p_code':None,
+        'p_payload':{'game':'lifeline','humans':2,'listed':False,'rules':rules}})['data']
+    result_code = blocked['code']
+    try:
+        def blocked_action(page,action,payload=None):
+            return request(page,'/rest/v1/rpc/arcade_command',{'p_action':action,'p_code':result_code,
+                'p_payload':{'game':'lifeline',**(payload or {})}})
+
+        assert blocked_action(guest,'join')['status']==200
+        assert blocked_action(guest,'ready',{'ready':True})['status']==200
+        assert result_action('ready',{'ready':True})['status']==200
+        assert result_action('start',{})['status']==200
+
+        def blocked_view(page):
+            return request(page,'/rest/v1/rpc/arcade_snapshot',{'p_code':result_code,'p_match':True})['data']['match']
+
+        before_host,before_guest = blocked_view(host),blocked_view(guest)
+        assert before_host['settings']['cardCounting'] is True
+        for before in (before_host,before_guest):
+            assert not {'finalHands','signalStats','deck','hands'}.intersection(before)
+        table = args.site+f'/games/lifeline/?game=lifeline&mode=online&code={result_code}'
+        host.goto(table)
+        guest.goto(table)
+        expect(host.locator('#connection-status')).to_have_text('온라인 연결됨')
+        expect(guest.locator('#connection-status')).to_have_text('온라인 연결됨')
+        card = min(before_host['hand'])
+        host.locator(f'#hand [data-card="{card}"]').click()
+        host.locator('.ll-lane[data-lane="0"]').click()
+        for page in (host,guest):
+            expect(page.locator('#result-title')).to_have_text('생존 실패')
+            expect(page.locator('#arena')).to_be_visible()
+            expect(page.locator('#card-counting summary')).to_contain_text('1/6장')
+            expect(page.locator('#final-hands .ll-face')).to_have_count(3)
+        after_host,after_guest = blocked_view(host),blocked_view(guest)
+        assert after_host['finalHands']==after_guest['finalHands']==[[max(before_host['hand'])],sorted(before_guest['hand'])]
+        assert after_host['signalStats']==after_guest['signalStats']
+        assert after_host['remaining']==after_guest['remaining']==2
+        assert 'deck' not in after_host and 'deck' not in after_guest
+        guest.reload()
+        expect(guest.locator('#result-title')).to_have_text('생존 실패')
+        expect(guest.locator('#final-hands .ll-face')).to_have_count(3)
+    finally:
+        result_action('close',{'confirmation':result_code})
     assert not errors,errors
     browser.close()
 

@@ -111,9 +111,15 @@
       </section>
     </div>
     <div class="ll-details">
+      <details id="card-counting" class="ll-panel ll-history" hidden>
+        <summary>카드 카운팅</summary>
+        <label><input type="checkbox" checked> 내 손패 강조</label>
+        <ul class="ll-counting-grid" aria-label="카드 숫자 목록"></ul>
+      </details>
       <details class="ll-panel ll-history"><summary>진행 기록</summary><ol id="history"></ol></details>
       <details class="ll-panel ll-history"><summary>적용 중인 규칙</summary><ul id="active-rules"></ul></details>
     </div>
+    <div id="final-hands" class="ll-final-hands" aria-label="종료 후 잔여 손패" hidden></div>
   </section>
   <aside id="pile-history" class="ll-pile-popover" aria-labelledby="pile-history-title" hidden>
     <h3 id="pile-history-title"></h3>
@@ -122,9 +128,17 @@
   </aside>
   <section id="result" class="ll-panel ll-result stack" hidden>
     <p class="ll-kicker">LIFELINE 팀 결과</p>
-    <h1 id="result-title"></h1>
+    <h2 id="result-title" role="status"></h2>
+    <p id="result-reason"></p>
     <p id="result-detail"></p>
     <div id="team-result" class="ll-team-result"></div>
+    <section aria-labelledby="player-stats-title"><h3 id="player-stats-title">개인별 생존 기록</h3>
+      <p id="signal-record-note" class="muted" hidden>이전 경기의 협력 신호는 남아 있는 기록만 집계했습니다.</p>
+      <div id="player-stats" class="ll-player-stats"></div>
+    </section>
+    <section id="awards" aria-labelledby="awards-title" hidden><h3 id="awards-title">이번 경기 최고 기록</h3>
+      <ul id="award-list" class="ll-award-list"></ul>
+    </section>
     <details><summary>마지막 턴 다시보기</summary>
       <div id="replay-tops" class="ll-team-result"></div>
       <div class="actions"><button type="button" id="replay-prev" class="button secondary">이전 배치</button>

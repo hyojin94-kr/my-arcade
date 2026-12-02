@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { chooseNpcCardSeeded } from '../games/6nimmt/npc.js';
 import { applyAction,expireTurn,newMatch,projection } from '../games/lifeline/rules.js';
 import { chooseMove } from '../games/lifeline/npc.js';
-import { readRules } from '../games/lifeline/settings.js';
+import { CLASSIC_COOP_RULES,readRules } from '../games/lifeline/settings.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const users = Array.from({ length: 7 }, (_, n) => `00000000-0000-4000-8000-00000000000${n + 1}`);
@@ -626,6 +626,7 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   const rules = readRules(custom,1);
   assert.deepEqual(await json('select arcade_private.lifeline_rules($1::jsonb,1) as result',[JSON.stringify(custom)]),rules);
   assert.deepEqual(await json("select arcade_private.lifeline_rules('{}',1) as result",[]),readRules());
+  assert.deepEqual(await json('select arcade_private.lifeline_rules($1::jsonb,5) as result',[JSON.stringify(CLASSIC_COOP_RULES)]),readRules(CLASSIC_COOP_RULES,5));
   const players = [{id:host,name:'방장',level:'human'}];
   const match = '90000000-0000-4000-8000-000000000001';
   let shuffleStep = 0;
@@ -676,10 +677,11 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await assert.rejects(command('create',null,{game,rules:{last:4}}),/카드가 부족/);
   await assert.rejects(command('create',null,{game,rules:{lines:3.2}}),/숫자 범위/);
   await assert.rejects(command('create',null,{game,rules:{anchors:{}}}));
+  await assert.rejects(command('create',null,{game,rules:{cardCounting:'true'}}),/규칙 스위치/);
   await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,reverse:false,anchors:[4]}}),/어느 줄에도/);
   await assert.rejects(command('create',null,{game,humans:1,rules:{...custom,refill:'end',min:4,max:4}}),/초기 손패/);
   const room = await command('create',null,{game,listed:true});
-  await command('settings',room.code,{game,rules:{charging:false}});
+  await command('settings',room.code,{game,rules:{charging:false,cardCounting:true}});
   await assert.rejects(command('join',legacyCode,{game}),/없거나 만료/);
   await login(guest);
   await assert.rejects(command('join',room.code,{game:'6nimmt'}),/없거나 만료/);
@@ -692,7 +694,8 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   await command('start',room.code,{game});
   const hostView = (await snapshot(room.code)).match;
   assert.equal(hostView.settings.charging,false);
-  assert.ok(!('deck' in hostView || 'hands' in hostView || 'leases' in hostView));
+  assert.equal(hostView.settings.cardCounting,true);
+  assert.ok(!('deck' in hostView || 'hands' in hostView || 'leases' in hostView || 'finalHands' in hostView || 'signalStats' in hostView));
   await assert.rejects(db.exec('select state from public.arcade_matches'),/permission denied/);
   await assert.rejects(db.exec('select arcade_private.lifeline_defaults()'),/permission denied/);
   await assert.rejects(command('settings',room.code,{game,rules:custom}),/대기 중인/);
@@ -767,6 +770,12 @@ async function checkLifeline({db,login,json,command,snapshot,t,legacyCode}) {
   const finished = await snapshot(short.code);
   assert.equal(finished.status,'finished');
   assert.equal(finished.match.result,'cleared');
+  assert.deepEqual(finished.match.finalHands,[[]]);
+  assert.deepEqual(finished.match.signalStats,{counts:[0],complete:true});
+  assert.ok(!('deck' in finished.match || 'leases' in finished.match));
+  await login(outsider);
+  await assert.rejects(snapshot(short.code),/이 방에 참가/);
+  await login(host);
   assert.equal((await command('rematch',short.code,{game})).status,'waiting');
   await db.exec('reset role');
   await db.query("update public.arcade_rooms set updated_at=now()-interval '25 hours' where id=$1",[short.id]);

@@ -20,6 +20,7 @@ import { selectOptions } from '../../shared/select-options.js';
 import { lobbyBackend, roomLink } from '../../shared/lobby.js';
 import { emojis } from '../../shared/reactions.js';
 import { reconcile } from '../../shared/realtime.js';
+import { cardCounting,renderReport } from './match-report.js';
 
 const $ = id => document.getElementById(id);
 const { signal } = createPageScope();
@@ -42,6 +43,7 @@ const duration = { slow:690,normal:420,fast:210,instant:0 };
 const settings = {
   motion:Object.hasOwn(duration,raw.motion) ? raw.motion : 'normal',
   handOrder:['asc','desc'].includes(raw.handOrder) ? raw.handOrder : 'deal',
+  highlightCountHand:raw.highlightCountHand!==false,
   volume:Number.isFinite(raw.volume) ? Math.min(100,Math.max(0,raw.volume)) : 70,
   assist:raw.assist!==false,hints:raw.hints!==false,contrast:raw.contrast===true,
   total:Number.isInteger(raw.total) && raw.total>=1 && raw.total<=5 ? raw.total : 1,
@@ -57,6 +59,11 @@ const persistPrefs = () => writeStorage(prefKey,settings);
 const now = () => Date.now();
 const lanes = () => lanesFor(view.settings);
 const board = createTable($);
+const countingPanel = $('card-counting');
+const updateCounting = countingPanel && cardCounting(countingPanel,{highlight: checked => {
+  settings.highlightCountHand = checked;
+  persistPrefs();
+}});
 
 let state, view, room, backend, unwatch, refresh, connected = false;
 let selected, npcTimer, clockTimer, heartbeat, busy = false, cover = false, saved, seats, readLocalRules;
@@ -132,8 +139,11 @@ const setScene = target => {
   scene = target;
   historyPanel.close();
   if (target!=='arena') signalsView.clear();
-  for (const id of ['home','tutorial','arena','result']) $(id).hidden = id!==target;
-  window.scrollTo({top:0,behavior:'instant'});
+  for (const id of ['home','tutorial','arena','result']) $(id).hidden = id!==target && !(target==='result' && id==='arena');
+  if (target!=='result') {
+    if ($('final-hands')) $('final-hands').hidden = true;
+    window.scrollTo({top:0,behavior:'instant'});
+  }
 };
 const names = () => [...$('seat-fields').querySelectorAll('.ll-setup-seat')].map(row => ({
   name:row.querySelector('input').value.trim(),
@@ -160,8 +170,7 @@ function human() {
   return state ? (cover || state.players[state.seat].level!=='human' ? null : state.players[state.seat].id) : room?.viewer;
 }
 function store() {
-  if (state && !state.result) writeStorage(matchKey,{state});
-  if (state?.result) writeStorage(matchKey,{});
+  if (state) writeStorage(matchKey,{state});
 }
 function startLocal(players, rules = settings.rules) {
   seats = players;
@@ -190,18 +199,10 @@ function label(event, table = lanes()) {
 function showLast(event) {
   $('last-event').innerHTML = event ? label(event) : '배치할 카드를 고르세요.';
 }
-function paintResult() {
+function paintResult(animate) {
   recordResult(view);
   setScene('result');
-  $('result').classList.toggle('won',view.result==='cleared' && motion()>0);
-  $('result-title').textContent = view.result==='cleared' ? '모든 연결 완성' : '연결이 끊겼습니다';
-  const elapsed = Math.floor(Math.max(0,view.ended-view.started)/1000);
-  const returns = view.history.filter(event => event.kind==='return').length;
-  const total = cardCount(view.settings);
-  const remaining = total-view.history.length;
-  const grade = remaining===0 ? '완벽한 연결' : remaining<=6 ? '탄탄한 연결' : remaining<=18 ? '마지막 관문' : '새 전략';
-  $('result-detail').textContent = `${view.history.length}/${total}장 제출 · ${remaining}장 남음 · ${view.turn}턴 · ${Math.floor(elapsed/60)}분 ${elapsed%60}초 · 되돌리기 ${returns}회 · ${grade}`;
-  $('team-result').innerHTML = view.players.map((player,i) => `<span>${html(player.name)} · ${view.history.filter(event => event.seat===i).length}장</span>`).join('');
+  renderReport($,view,animate);
   const lastTurn = view.history.at(-1)?.turn;
   replayEvents = view.history.filter(event => event.turn===lastTurn);
   replayStep = 0;
@@ -209,11 +210,11 @@ function paintResult() {
   renderReplay();
   $('rematch').hidden = Boolean(room && room.host!==room.viewer);
 }
-function finishResult() {
+function finishResult(animate = Boolean(motion())) {
   if (paintedResult===view.id) return;
   paintedResult = view.id;
-  paintResult();
-  audio.play(view.result);
+  paintResult(animate);
+  if (animate) audio.play(view.result);
 }
 function renderReplay() {
   const tops = [...view.tops];
@@ -251,7 +252,9 @@ function render() {
   $('history').innerHTML = view.history.slice(-15).reverse().map(event => `<li>${label(event,table)}</li>`).join('');
   $('active-rules').innerHTML = summarizeRules(rules).map(line => `<li>${html(line)}</li>`).join('');
   board.updateHand(view,playing(),selected,settings.handOrder);
-  $('handoff').hidden = !cover;
+  $('hand').hidden = Boolean(view.result);
+  $('turn-progress').hidden = $('turn-actions').hidden = Boolean(view.result);
+  $('handoff').hidden = !cover || Boolean(view.result);
   $('handoff-label').textContent = `${turnName} 님에게 기기를 건네주세요.`;
   $('hint').hidden = !settings.hints;
   $('hint').disabled = !playing();
@@ -259,7 +262,8 @@ function render() {
   $('open-emojis').hidden = $('emoji-actions').hidden || rules.signaling;
   $('open-signals').disabled = (!room && (cover || !human())) || busy || view.own<0;
   paintSignalLimit();
-  $('connection-status').textContent = room ? mode==='mock' ? 'Mock · 같은 브라우저에서 동기화 중' : connected ? '온라인 연결됨' : '온라인 연결 대기 중' : '';
+  $('connection-status').textContent = room ? view.result ? '경기 종료' : mode==='mock' ? 'Mock · 같은 브라우저에서 동기화 중' : connected ? '온라인 연결됨' : '온라인 연결 대기 중' : '';
+  updateCounting?.(view,settings.highlightCountHand);
   paintClock(false);
 }
 function accept(next) {
@@ -273,6 +277,13 @@ function accept(next) {
   }
   if (!continuing || next.own!==previous.own || next.turn!==previous.turn || !next.hand.includes(selected)) selected = null;
   view = next;
+  if (next.result) {
+    cover = false;
+    selected = null;
+    drag.cancel();
+    if (signalDialog.open) signalDialog.close();
+    if (!previous?.result) feedback();
+  }
   store();
   const total = cardCount(next.settings);
   const before = continuing && motion() ? board.handPositions() : null;
@@ -313,7 +324,13 @@ function accept(next) {
     historyPanel.refresh();
   }
   resyncing = false;
-  if (next.result && !steps.length && !effects.pending) { signalsView.clear(); finishResult(); return; }
+  if (next.result && !steps.length && !effects.pending) {
+    signalsView.clear();
+    render();
+    updateSortControl();
+    finishResult(Boolean(continuing && motion()));
+    return;
+  }
   if (previous?.turn && previous.turn!==next.turn) audio.play('end');
   render();
   signalsView.update(next,!continuing);
@@ -371,7 +388,7 @@ async function perform(type, payload = {}, actor = human(), origin) {
   }
 }
 function updateSortControl() {
-  $('hand-order').hidden = !view?.hand.length;
+  $('hand-order').hidden = !view?.hand.length || Boolean(view.result);
   $('hand-order').disabled = dragCard!==null || board.hasArrivals();
 }
 $('hand-order').value = settings.handOrder;
@@ -510,7 +527,7 @@ function paintClock(active = true) {
 
 function initializeHome() {
   const previous = readStorage(matchKey).state;
-  if (auditState(previous) && !previous.result) saved = previous;
+  if (auditState(previous)) saved = previous;
   else if (previous) feedback('저장된 경기를 읽을 수 없습니다. 새 게임을 시작할 수 있습니다.');
   renderSetup();
   readLocalRules = mountRules($('rule-editor'),settings.rules,() => settings.total);
@@ -532,7 +549,7 @@ function initializeHome() {
   on($('resume'),'click',() => {
     state = saved;
     seats = state.players;
-    cover = seats.filter(p => p.level==='human').length>1 && state.players[state.seat].level==='human';
+    cover = !state.result && seats.filter(p => p.level==='human').length>1 && state.players[state.seat].level==='human';
     setScene('arena');
     accept(localView());
   });
@@ -543,6 +560,10 @@ function lobbyURL() {
 }
 function handleRoom(next) {
   if (next.game!==game) throw new Error('LIFELINE 방 코드를 확인하세요.');
+  if (view?.result && next.match?.id!==view.id) {
+    $('rematch').hidden = true;
+    return;
+  }
   if (!next.match) return location.assign(lobbyURL());
   if (room && (room.id!==next.id || room.revision>next.revision)) return;
   if (room?.matchId!==next.matchId || next.match.result) { intent?.close(); intent = null; }
@@ -579,7 +600,7 @@ async function online() {
     await update();
     if (room) {
       const failed = error => {
-        if (error.code==='PT410') location.assign(lobbyURL());
+        if (error.code==='PT410' && !view?.result) location.assign(lobbyURL());
         else feedback(error.message);
       };
       refresh = reconcile(() => backend.snapshot(code,true),handleRoom,failed,() => !signal.aborted);
@@ -593,7 +614,7 @@ async function online() {
         connected = status;
         if (!status) { resyncing = true; intent?.clear(); stopEffects(); }
         if (view && !view.result) render();
-      },() => location.assign(lobbyURL()));
+      },() => { if (!view?.result) location.assign(lobbyURL()); });
       const renew = () => { if (mode==='online' && connected && !document.hidden) perform('pulse'); };
       if (mode==='online') {
         heartbeat = setInterval(renew,24000);
@@ -608,12 +629,12 @@ async function online() {
     else { setScene('home'); feedback(error.message); }
   }
 }
-on($('home-back'),'click',() => {
+function backToSetup() {
   $('tools').close();
   if (room) return location.assign(lobbyURL());
   if (state) {
-    store();
-    saved = state.result ? undefined : state;
+    if (state.result) { saved = undefined; writeStorage(matchKey,{}); }
+    else { saved = state; store(); }
     state = view = undefined;
   }
   clearTimeout(npcTimer);
@@ -621,6 +642,12 @@ on($('home-back'),'click',() => {
   setScene('home');
   feedback();
   renderSetup();
+}
+on($('home-back'),'click',backToSetup);
+on($('result-back'),'click',event => {
+  if (room) return;
+  event.preventDefault();
+  backToSetup();
 });
 on($('rematch'),'click',async () => {
   if (!room) return startLocal(seats,view.settings);
@@ -643,3 +670,4 @@ else if (params.get('tutorial')==='1') {
   setScene('tutorial');
   import('./tutorial.js').then(({startTutorial}) => startTutorial($,feedback));
 }
+else if (saved?.result) $('resume').click();
