@@ -1,0 +1,90 @@
+@font-face {
+  font-family: "Oswald Numbers";
+  src: url("./assets/fonts/oswald-numeric-700.woff2?v=2.2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+:root[data-card-font="oswald"] .card > b {
+  font-family: "Oswald Numbers", var(--serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -.035em;
+}
+.insight-cards { display: none; }
+
+:root[data-skin="walnut"] {
+  --bg: #1b110c;
+  --panel: #302018;
+  --line: #856045;
+  --gold: #ebcc9d;
+}
+[data-skin="walnut"] body {
+  background: linear-gradient(180deg,#1c110b9c,#180e09d4),url("./assets/skins/walnut/background.webp") center / 424px auto repeat;
+}
+[data-skin="walnut"] :is(#game .board,#replay-dialog .board) {
+  border-color: transparent;
+  border-radius: 0;
+  border-image: url("./assets/skins/walnut/table-frame.webp") 32 / 12px / 0 stretch;
+  background: linear-gradient(160deg,#3b23162a,#190c0755),url("./assets/skins/walnut/table.webp") center / 406px auto repeat;
+  box-shadow: 0 10px 20px #100805b0;
+}
+[data-skin="walnut"] .board::before { content: none; }
+[data-skin="walnut"] #game .row:not(.penalty,.target) { background: #180c0926; }
+[data-skin="walnut"] .empty:not(.slot-target,.prediction-slot) {
+  border-color: #e3a96e23;
+  box-shadow: none;
+}
+[data-skin="walnut"] .score {
+  --plaque: url("./assets/skins/walnut/nameplate.webp");
+  border-color: transparent;
+  background: none;
+  border-image: var(--plaque) 22 fill / 8px / 0 stretch;
+  box-shadow: 0 4px 8px #12090375;
+  color: #f3dfc1;
+}
+[data-skin="walnut"] .score:is([data-item-cast],[data-own][data-status="choosing"]) {
+  --plaque: url("./assets/skins/walnut/nameplate-active.webp");
+}
+[data-skin="walnut"] :is(.card,.card-grade) {
+  --walnut-face: url("./assets/skins/walnut/card-tier-1.webp");
+  --ink: #281910;
+}
+[data-skin="walnut"] [data-penalty="2"] { --walnut-face: url("./assets/skins/walnut/card-tier-2.webp"); }
+[data-skin="walnut"] [data-penalty="3"] { --walnut-face: url("./assets/skins/walnut/card-tier-3.webp"); --ink:#24201c; }
+[data-skin="walnut"] [data-penalty="5"] { --walnut-face: url("./assets/skins/walnut/card-tier-4.webp"); --ink:#fff0ce; }
+[data-skin="walnut"] [data-penalty="7"] { --walnut-face: url("./assets/skins/walnut/card-tier-5.webp"); --ink:#ffedbc; }
+[data-skin="walnut"] .card:not(.masked-card),
+[data-skin="walnut"] #game .card.card-back {
+  border-color: transparent;
+  background: var(--walnut-face) center / 100% 100% no-repeat;
+  box-shadow: 0 3px 5px #19090380;
+}
+[data-skin="walnut"] #game .card.card-back { --walnut-face: url("./assets/skins/walnut/card-back.webp"); }
+[data-skin="walnut"] .card:not(.masked-card)::after,
+[data-skin="walnut"] .card:not(.masked-card)::before { content: none; }
+[data-skin="walnut"] .card > b { padding-inline: .04em; }
+[data-skin="walnut"] .card[data-baron] { box-shadow: 0 0 4px #efbd69bd,0 3px 5px #19090380; }
+[data-skin="walnut"] .card[data-own]:not(.card-back) { border-bottom-color: var(--accent,#f6dfa3); }
+[data-skin="walnut"] .card-grade {
+  background: var(--walnut-face) center / 100% 100% no-repeat;
+  color: var(--ink);
+}
+[data-skin="walnut"] .insight-text { display: none; }
+[data-skin="walnut"] .insight-cards { display: inline-flex; gap: 4px; margin-inline-start: .4em; vertical-align: middle; }
+[data-skin="walnut"] .insight-cards .card { width: 33px; height: 44px; }
+[data-skin="walnut"] #game .insight-cards .card > b { font-size: 1rem; }
+[data-skin="walnut"] #game .insight-cards .card > span { font-size: .62rem; }
+[data-skin="walnut"] #game.blind-table #board .card { background: #21130f; }
+[data-skin="walnut"][data-quality="low"] :is(#game .board,#replay-dialog .board,.card,.score) { box-shadow: none; }
+[data-skin="walnut"][data-quality="ultra"] .card[data-penalty="7"]:not(.masked-card) {
+  background-image: linear-gradient(112deg,transparent 30%,#eac48828 49%,transparent 65%), var(--walnut-face);
+}
+
+[data-skin="walnut"] :is(.site-header,.panel,.game-dialog,#replay-dialog,#item-form,#item-insight,.countdown,.item-banner,.compact-phase) {
+  background-color: var(--panel);
+  background-image: none;
+}
+[data-skin="walnut"] .item-token:not([aria-disabled="true"]) {
+  background: linear-gradient(#452b1d,#2e1a12);
+}

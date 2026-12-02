@@ -1,5 +1,5 @@
 import { applyItem } from './items.js';
-import { bindItemPanel } from './item-controls.js';
+import { bindItemPanel } from './item-controls.js?v=2.2';
 import { bindItemPresentation } from './item-presentation.js?v=2.1.1';
 import { setHousePreset,setupHouseControls } from './house-settings.js';
 import { effect } from './effects.js';
@@ -8,6 +8,7 @@ import { bindGameReactions } from './game-reactions.js';
 import { awards, scoreTable, turnLabel } from './standings.js';
 import { cardAdvice } from './strategy.js';
 import { bindLayout, bindPreference } from '../../shared/player-preferences.js';
+import { bindAppearance } from './skin.js?v=2.2';
 import { cinematicPreferences, gamePreferences, setGamePreference } from './preferences.js?v=2.1';
 import {
   LEVELS, npcLevel, ROUND_COUNT, bull, rowScore, dealNumber, turnNumber, createMatch, submitCard, submitRow,
@@ -28,6 +29,7 @@ import { reconcile } from '../../shared/realtime.js';
 const $ = id => document.getElementById(id);
 const { signal, dispose } = createPageScope();
 const listener = { signal };
+bindAppearance({skin:$('skin'),font:$('card-font')},signal);
 const gamePrefs = { read:gamePreferences, write:setGamePreference, signal };
 let applyingLocalPreset=false;
 const localRules=setupHouseControls($('local-house'),null,()=>{

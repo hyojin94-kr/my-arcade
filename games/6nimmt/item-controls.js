@@ -1,3 +1,4 @@
+import { cardAppearance, cardBody } from './card-appearance.js';
 import { ITEMS } from './items.js';
 import { bull } from './table.js';
 
@@ -118,9 +119,25 @@ export function bindItemPanel(send, blocked) {
     property('limit').textContent = (3-own.itemsUsed)+'회 남음';
     const insight = own.insight;
     property('insight').hidden = !insight;
-    property('insight').textContent = insight
-      ? ITEMS[insight.key].name+' · 나만 보기 · '+insight.cards.map(({card,points})=>card+'번 ('+(points ?? bull(card))+'점)').join(', ')
-      : '';
+    const output = property('insight');
+    output.replaceChildren();
+    if (insight) {
+      output.append(ITEMS[insight.key].name+' · 나만 보기');
+      const text = document.createElement('span');
+      text.className = 'insight-text';
+      text.textContent = ' · '+insight.cards.map(({card,points})=>card+'번 ('+(points ?? bull(card))+'점)').join(', ');
+      output.append(text);
+      if (document.getElementById('skin')) {
+        const cards = document.createElement('span');
+        cards.className = 'insight-cards';
+        for (const {card,points = bull(card)} of insight.cards) {
+          if (!Number.isInteger(card) || !Number.isInteger(points)) continue;
+          cards.insertAdjacentHTML('beforeend',`<span class="card" ${cardAppearance(card,points,view.rules?.penaltyMax)}
+            aria-label="${card}번 카드, 벌점 ${points}점">${cardBody(card,points)}</span>`);
+        }
+        output.append(cards);
+      }
+    }
     if (selection && !reason(selection,true) && !pending) showMessage('');
     tick();
     return granted;

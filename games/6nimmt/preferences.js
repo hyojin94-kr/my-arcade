@@ -22,6 +22,14 @@ export function cinematicPreferences() {
   };
 }
 
+export function appearancePreferences() {
+  const {skin,cardFont} = readStorage(key);
+  return {
+    skin: skin === 'walnut' ? 'walnut' : 'classic',
+    cardFont: ['classic','oswald'].includes(cardFont) ? cardFont : 'skin',
+  };
+}
+
 export function setGamePreference(name, value) {
   writeStorage(key,{ ...readStorage(key), ...gamePreferences(), [name]:value });
   if (name==='speed' || name==='prediction') {

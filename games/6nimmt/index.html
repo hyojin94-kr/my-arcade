@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="../../shared/arcade.css">
   <link rel="stylesheet" href="./game.css?v=2.1.1">
   <link rel="stylesheet" href="./cinematic.css?v=2.1.1">
+  <link rel="stylesheet" href="./skins.css?v=2.2">
 </head>
 <body>
   <header class="site-header">
@@ -118,6 +119,8 @@
         <select id="speed"><option value="2400">느리게</option><option value="1500" selected>보통</option><option value="650">빠르게</option></select>
       </label>
       <p id="fixed-speed" class="muted" hidden></p>
+      <label class="field">스킨 <select id="skin"></select></label>
+      <label class="field">카드 숫자 폰트 <select id="card-font"></select></label>
       <label class="field">그래픽 품질
         <select id="graphics-quality"><option value="low">LOW</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select>
       </label>
@@ -150,6 +153,6 @@
       <div id="replay-cards" class="reveal"></div>
     </div>
   </dialog>
-  <script type="module" src="./play-cinematic.js?v=2.1.1"></script>
+  <script type="module" src="./play-cinematic.js?v=2.2"></script>
 </body>
 </html>
